@@ -4,14 +4,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, ShoppingCart, Receipt, Wallet, Package, Tags, Award, Ruler, Boxes, Truck, BarChart3,
-  Settings, Users, ScrollText, Menu, X, PackagePlus, SlidersHorizontal, Repeat, ClipboardList, History, CalendarClock, ListChecks, ShoppingBag, Sparkles,
+  Settings, Users, ScrollText, Menu, X, PackagePlus, SlidersHorizontal, Repeat, ClipboardList, History, CalendarClock, ListChecks, ShoppingBag, Sparkles, ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/client";
 import type { DictKey } from "@/lib/i18n";
 import { BrandMark } from "./brand-mark";
 
-type Item = { href: string; label: DictKey; icon: React.ComponentType<{ className?: string }>; perm: string; module?: string };
+type Item = { href: string; label: DictKey; icon: React.ComponentType<{ className?: string }>; perm: string; module?: string; advanced?: boolean };
 type Section = { label: DictKey; items: Item[] };
 
 const NAV: Section[] = [
@@ -29,17 +29,17 @@ const NAV: Section[] = [
     items: [
       { href: "/catalog/products", label: "nav.products", icon: Package, perm: "catalog.manage" },
       { href: "/catalog/categories", label: "nav.categories", icon: Tags, perm: "catalog.manage" },
-      { href: "/catalog/brands", label: "nav.brands", icon: Award, perm: "catalog.manage" },
-      { href: "/catalog/units", label: "nav.units", icon: Ruler, perm: "catalog.manage" },
+      { href: "/catalog/brands", label: "nav.brands", icon: Award, perm: "catalog.manage", advanced: true },
+      { href: "/catalog/units", label: "nav.units", icon: Ruler, perm: "catalog.manage", advanced: true },
       { href: "/inventory", label: "nav.stock", icon: Boxes, perm: "inventory.view", module: "inventory" },
       { href: "/inventory/receive", label: "nav.receive", icon: PackagePlus, perm: "inventory.manage", module: "inventory" },
-      { href: "/inventory/purchases", label: "nav.purchases", icon: ShoppingBag, perm: "inventory.manage", module: "inventory" },
-      { href: "/inventory/adjust", label: "nav.adjust", icon: SlidersHorizontal, perm: "inventory.manage", module: "inventory" },
-      { href: "/inventory/convert", label: "nav.convert", icon: Repeat, perm: "inventory.manage", module: "inventory" },
-      { href: "/inventory/counts", label: "nav.counts", icon: ClipboardList, perm: "inventory.manage", module: "inventory" },
+      { href: "/inventory/purchases", label: "nav.purchases", icon: ShoppingBag, perm: "inventory.manage", module: "inventory", advanced: true },
+      { href: "/inventory/adjust", label: "nav.adjust", icon: SlidersHorizontal, perm: "inventory.manage", module: "inventory", advanced: true },
+      { href: "/inventory/convert", label: "nav.convert", icon: Repeat, perm: "inventory.manage", module: "inventory", advanced: true },
+      { href: "/inventory/counts", label: "nav.counts", icon: ClipboardList, perm: "inventory.manage", module: "inventory", advanced: true },
       { href: "/inventory/lots", label: "nav.expiry", icon: CalendarClock, perm: "inventory.view", module: "inventory" },
       { href: "/inventory/reorder", label: "nav.reorder", icon: ListChecks, perm: "inventory.view", module: "inventory" },
-      { href: "/inventory/movements", label: "nav.movements", icon: History, perm: "inventory.view", module: "inventory" },
+      { href: "/inventory/movements", label: "nav.movements", icon: History, perm: "inventory.view", module: "inventory", advanced: true },
       { href: "/suppliers", label: "nav.suppliers", icon: Truck, perm: "suppliers.manage", module: "inventory" },
       { href: "/reports", label: "nav.reports", icon: BarChart3, perm: "reports.view", module: "reports" },
       { href: "/assistant", label: "nav.assistant", icon: Sparkles, perm: "reports.view", module: "reports" },
@@ -60,6 +60,7 @@ export function Sidebar({ perms, modules, storeName, logoUrl }: { perms: string[
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   // Highlight the tapped link immediately, before the next page arrives
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   useEffect(() => { setPendingHref(null); }, [pathname]);
@@ -86,8 +87,11 @@ export function Sidebar({ perms, modules, storeName, logoUrl }: { perms: string[
       </div>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-6 scrollbar-thin">
         {NAV.map((section) => {
-          const items = section.items.filter(has);
-          if (!items.length) return null;
+          const all = section.items.filter(has);
+          if (!all.length) return null;
+          const adv = all.filter((i) => i.advanced);
+          const moreOpen = showMore || adv.some((i) => isActive(i.href));
+          const items = all.filter((i) => !i.advanced || moreOpen);
           return (
             <div key={section.label}>
               <div className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.2em] text-ink-400 uppercase">{t(section.label)}</div>
@@ -114,6 +118,13 @@ export function Sidebar({ perms, modules, storeName, logoUrl }: { perms: string[
                   );
                 })}
               </ul>
+              {adv.length > 0 && (
+                <button type="button" onClick={() => setShowMore((x) => !x)}
+                  className="mt-0.5 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[12.5px] text-ink-400 transition hover:bg-white/[0.05] hover:text-white">
+                  <ChevronDown className={cn("size-[18px] shrink-0 transition", moreOpen && "rotate-180")} />
+                  <span>{moreOpen ? t("nav.less") : t("nav.more")}</span>
+                </button>
+              )}
             </div>
           );
         })}

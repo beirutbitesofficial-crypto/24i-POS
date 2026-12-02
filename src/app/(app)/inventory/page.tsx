@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Boxes, Download, AlertTriangle } from "lucide-react";
+import { Boxes, Download, AlertTriangle, PackagePlus } from "lucide-react";
 import type { Prisma } from "@prisma/client";
 import { db, tbl } from "@/lib/db";
 import { requirePageOrgUser } from "@/lib/auth";
@@ -13,6 +13,7 @@ import { Table, THead, TH, TR, TD } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { SearchBox } from "@/components/ui/search-box";
 import { cn } from "@/lib/utils";
+import { QuickStockButtons } from "@/components/inventory/quick-stock";
 
 export const metadata = { title: "Inventory" };
 
@@ -22,6 +23,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const orgId = user.organizationId;
   const canCost = can(user.role, "catalog.costs");
+  const canManage = can(user.role, "inventory.manage");
   const where: Prisma.ProductVariantWhereInput = { organizationId: orgId, active: true, trackStock: true };
   if (sp.category) where.product = { categoryId: sp.category };
   if (sp.q) where.OR = [
@@ -32,7 +34,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     db.category.findMany({ where: { organizationId: orgId }, orderBy: { sortOrder: "asc" } }),
     db.productVariant.findMany({
       where, include: { product: { include: { category: true } }, brand: true, variety: true, unit: true, packageUnit: true },
-      orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { sortOrder: "asc" } }, { sortOrder: "asc" }],
+      orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { sortOrder: "asc" } }, { sortOrder: "asc" }, { sku: "asc" }],
     }),
     canCost
       ? db.$queryRaw<{ v: string | null }[]>`SELECT SUM("quantityLeft" * "unitCost")::text AS v FROM ${tbl("InventoryLot")} WHERE "organizationId" = ${orgId} AND "quantityLeft" > 0`
@@ -57,8 +59,11 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader eyebrow={t("nav.inventory")} title={t("nav.stock")}
-        actions={<Button asChild variant="outline"><a href="/api/export/stock"><Download className="size-4" />{t("common.exportCsv")}</a></Button>} />
+      <PageHeader eyebrow={t("nav.inventory")} title={t("nav.stock")} description={canManage ? t("qs.hint") : undefined}
+        actions={<>
+          {canManage && <Button asChild variant="gold"><Link prefetch={false} href="/inventory/receive"><PackagePlus className="size-4" />{t("nav.receive")}</Link></Button>}
+          <Button asChild variant="outline"><a href="/api/export/stock"><Download className="size-4" />{t("common.exportCsv")}</a></Button>
+        </>} />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         {canCost && <StatCard tone="dark" label={t("inv.value")} value={formatUsd(lotValue[0]?.v ?? 0)} />}
         <StatCard label={t("inv.low")} value={lowCount} icon={<AlertTriangle className="size-4" />} />
@@ -80,7 +85,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
             <THead>
               <tr>
                 <TH>{t("cat.product")}</TH><TH>{t("cat.sku")}</TH><TH className="text-end">{t("inv.onHand")}</TH><TH className="text-end">{t("cat.minStock")}</TH>
-                {canCost && <TH className="text-end">{t("common.cost")}</TH>}{canCost && <TH className="text-end">{t("inv.value")}</TH>}<TH>{t("common.status")}</TH>
+                {canCost && <TH className="text-end">{t("common.cost")}</TH>}{canCost && <TH className="text-end">{t("inv.value")}</TH>}<TH>{t("common.status")}</TH>{canManage && <TH className="text-end">{t("qs.update")}</TH>}
               </tr>
             </THead>
             <tbody>
@@ -101,6 +106,14 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                     {canCost && <TD className="num text-end text-muted">{v.cost ? formatUsd(v.cost) : "—"}</TD>}
                     {canCost && <TD className="num text-end">{value ? formatUsd(value) : "—"}</TD>}
                     <TD><Badge tone={st === "ok" ? "success" : st === "low" ? "warn" : "danger"}>{t(`inv.${st}`)}</Badge></TD>
+                    {canManage && (
+                      <TD>
+                        <QuickStockButtons canCost={canCost} item={{
+                          id: v.id, name: ln(locale, v.product), sub: variantLabel(locale, v) || "", stock: D(v.stockQty).toString(),
+                          unit: v.unit.code, decimals: v.unit.allowsDecimal, cost: v.cost ? D(v.cost).toString() : null,
+                        }} />
+                      </TD>
+                    )}
                   </TR>
                 );
               })}

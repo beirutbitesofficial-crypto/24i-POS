@@ -32,7 +32,7 @@ export async function variantOptions(organizationId: string, locale: Locale, wit
   const vs = await db.productVariant.findMany({
     where: { organizationId, active: true, trackStock: true },
     include: { product: true, brand: true, variety: true, unit: true, packageUnit: true, barcodes: { select: { code: true } } },
-    orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { sortOrder: "asc" } }, { sortOrder: "asc" }],
+    orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { sortOrder: "asc" } }, { sortOrder: "asc" }, { sku: "asc" }],
   });
   return vs.map((v) => ({
     id: v.id,

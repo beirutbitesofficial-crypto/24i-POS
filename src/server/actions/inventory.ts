@@ -8,6 +8,7 @@ import { nextNumber } from "../counter";
 import { addStock, lockVariants, removeStock } from "../services/inventory";
 
 const qtyStr = z.union([z.string(), z.number()]).transform(String).refine((v) => /^\d+(\.\d{1,3})?$/.test(v) && Number(v) > 0, "invalid_number");
+const qtyOrZero = z.union([z.string(), z.number()]).transform(String).refine((v) => /^\d+(\.\d{1,3})?$/.test(v), "invalid_number");
 const costStr = z.union([z.string(), z.number()]).transform(String).refine((v) => /^\d+(\.\d{1,4})?$/.test(v), "invalid_number");
 const dateStr = z.string().nullish().transform((v) => (v ? new Date(v) : null)).refine((d) => d === null || !isNaN(d.getTime()), "invalid_date");
 const optStr = (max = 200) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
@@ -99,6 +100,57 @@ export const adjustStock = orgAction(
       await audit({ organizationId: orgId, userId: user.id, action: `stock.${input.kind.toLowerCase()}`, entity: "ProductVariant", entityId: input.variantId,
         details: { quantity: input.quantity, reason: input.reason } }, tx);
       return { balance: current.stockQty.toString() };
+    });
+  },
+);
+
+// ───────────── Quick stock (one-tap from the stock list) ─────────────
+/**
+ * The simple path: add, remove, or set the counted quantity for one item.
+ * SET computes the difference under the row lock and posts it as a COUNT movement.
+ */
+export const quickStock = orgAction(
+  "inventory.manage",
+  z.object({
+    variantId: z.string(),
+    mode: z.enum(["ADD", "REMOVE", "SET"]),
+    quantity: qtyOrZero,
+    reason: z.enum(["NEW_GOODS", "CORRECTION", "DAMAGED", "EXPIRED", "STORE_USE", "COUNT"]),
+    unitCost: costStr.nullish(),
+    expiryDate: dateStr,
+  }),
+  async (input, user) => {
+    const orgId = user.organizationId;
+    if (input.mode !== "SET" && !(Number(input.quantity) > 0)) throw new BusinessError("QTY_MUST_BE_POSITIVE");
+    const [v] = await assertWholeUnits(orgId, [input]);
+    if (!v.trackStock) throw new BusinessError("VARIANT_NOT_FOUND");
+    const reasonText = {
+      NEW_GOODS: "New goods / بضاعة جديدة", CORRECTION: "Correction / تصحيح", DAMAGED: "Damaged / تالف",
+      EXPIRED: "Expired / منتهي الصلاحية", STORE_USE: "Store use / استعمال المحل", COUNT: "Stock count / جرد",
+    }[input.reason];
+    return db.$transaction(async (tx) => {
+      const locked = await lockVariants(tx, orgId, [input.variantId]);
+      const current = locked.get(input.variantId)!;
+      const before = current.stockQty;
+      const delta = input.mode === "SET" ? qty3(input.quantity).minus(before) : input.mode === "ADD" ? qty3(input.quantity) : qty3(input.quantity).neg();
+      const base = { organizationId: orgId, variantId: input.variantId, reason: reasonText, refType: "ADJUSTMENT", userId: user.id, current };
+      if (delta.gt(0)) {
+        await addStock(tx, {
+          ...base, type: input.mode === "SET" ? "COUNT" : "ADJUSTMENT", quantity: delta,
+          unitCost: input.unitCost ?? v.cost?.toString() ?? "0", expiryDate: input.mode === "ADD" ? input.expiryDate : null, source: "ADJUSTMENT",
+        });
+        if (input.mode === "ADD" && input.unitCost) await tx.productVariant.update({ where: { id: input.variantId }, data: { cost: input.unitCost } });
+      } else if (delta.lt(0)) {
+        await removeStock(tx, {
+          ...base, type: input.mode === "SET" ? "COUNT" : input.reason === "DAMAGED" || input.reason === "EXPIRED" ? "WASTE" : "ADJUSTMENT",
+          quantity: delta.neg(), allowNegative: input.mode === "SET",
+        });
+      }
+      if (!delta.isZero()) {
+        await audit({ organizationId: orgId, userId: user.id, action: `stock.quick_${input.mode.toLowerCase()}`, entity: "ProductVariant", entityId: input.variantId,
+          details: { before: before.toString(), delta: delta.toString(), reason: input.reason } }, tx);
+      }
+      return { balance: current.stockQty.toString(), delta: delta.toString() };
     });
   },
 );

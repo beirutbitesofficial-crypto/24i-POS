@@ -41,7 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
       const vs = await db.productVariant.findMany({
         where: { organizationId: orgId },
         include: { product: { include: { category: true } }, brand: true, variety: true, unit: true, barcodes: true },
-        orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { sortOrder: "asc" } }, { sortOrder: "asc" }],
+        orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { sortOrder: "asc" } }, { sortOrder: "asc" }, { sku: "asc" }],
       });
       rows = [["sku", "category", "product_en", "product_ar", "brand", "variety", "label", "sell_mode", "unit", "price", "price_is_default", "wholesale_price", ...(canCost ? ["cost"] : []), "stock", "min_stock", "reorder_qty", "barcodes", "active"]];
       for (const v of vs) rows.push([
