@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, ShoppingCart, Receipt, Wallet, Package, Tags, Award, Ruler, Boxes, Truck, BarChart3,
-  Settings, Users, ScrollText, Menu, X, PackagePlus, SlidersHorizontal, Repeat, ClipboardList, History, CalendarClock, ListChecks, ShoppingBag, Sparkles, ChevronDown,
+  Settings, Users, ScrollText, Menu, X, PackagePlus, SlidersHorizontal, Repeat, ClipboardList, History, CalendarClock, ListChecks, ShoppingBag, Sparkles, ChevronDown, Barcode,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/client";
@@ -28,6 +28,7 @@ const NAV: Section[] = [
     label: "nav.section.manage",
     items: [
       { href: "/catalog/products", label: "nav.products", icon: Package, perm: "catalog.manage" },
+      { href: "/catalog/labels", label: "nav.labels", icon: Barcode, perm: "catalog.manage" },
       { href: "/catalog/categories", label: "nav.categories", icon: Tags, perm: "catalog.manage" },
       { href: "/catalog/brands", label: "nav.brands", icon: Award, perm: "catalog.manage", advanced: true },
       { href: "/catalog/units", label: "nav.units", icon: Ruler, perm: "catalog.manage", advanced: true },

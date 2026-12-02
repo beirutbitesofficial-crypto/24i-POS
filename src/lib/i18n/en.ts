@@ -612,6 +612,20 @@ export const en = {
   "qs.reason.STORE_USE": "Store use",
   "qs.reason.COUNT": "Count",
   "qs.moreDetailsReceive": "Invoice #, date, lot & expiry (optional)",
+  "nav.labels": "Barcodes & labels",
+  "bc.title": "Barcodes & labels",
+  "bc.description": "Give items without a brand barcode their own store barcode, then print stickers.",
+  "bc.generate": "Create store barcode",
+  "bc.generateAll": "Create barcodes for all",
+  "bc.missing": "{count} items have no barcode yet.",
+  "bc.noBarcode": "No barcode",
+  "bc.selected": "{count} labels",
+  "bc.showPrice": "Show price",
+  "bc.print": "Print labels",
+  "bc.size.40x30": "Sticker 40×30 mm",
+  "bc.size.50x30": "Sticker 50×30 mm",
+  "bc.size.58x40": "Sticker 58×40 mm",
+  "bc.size.receipt80": "Receipt printer (80 mm)",
 };
 
 export type DictKey = keyof typeof en;

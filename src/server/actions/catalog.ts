@@ -7,6 +7,9 @@ import { can } from "@/lib/permissions";
 import { orgAction, BusinessError, toActionError, type ActionResult } from "../action";
 import { audit } from "../audit";
 import { nextSku } from "../services/org";
+import { nextNumber } from "../counter";
+import { storeEan13 } from "@/lib/barcode";
+import type { Tx } from "@/lib/db";
 import { storeUpload } from "../services/media";
 
 const name = z.string().trim().min(1).max(120);
@@ -228,6 +231,38 @@ export const saveVariant = orgAction("catalog.manage", variantSchema, async (inp
       details: { price: data.price ?? null } }, tx);
     return { id: variantId! };
   });
+});
+
+// ───────────── Store barcodes ─────────────
+/** Next free in-store EAN-13 (prefix 200), skipping any code already used in this store. */
+async function allocateStoreBarcode(tx: Tx, orgId: string): Promise<string> {
+  for (;;) {
+    const code = storeEan13(await nextNumber(tx, orgId, "barcode"));
+    const taken = await tx.barcode.findUnique({ where: { organizationId_code: { organizationId: orgId, code } } });
+    if (!taken) return code;
+  }
+}
+
+const barcodeGenSchema = z.object({ variantIds: z.array(z.string()).max(2000).optional() });
+
+/** Reserve one new store barcode (used by the product form before saving). */
+export const newStoreBarcode = orgAction("catalog.manage", z.object({}), async (_input, user) =>
+  db.$transaction((tx) => allocateStoreBarcode(tx, user.organizationId)),
+);
+
+/** Give a store barcode to every active variant (or the listed ones) that has none yet. */
+export const generateMissingBarcodes = orgAction("catalog.manage", barcodeGenSchema, async (input, user) => {
+  const orgId = user.organizationId;
+  const targets = await db.productVariant.findMany({
+    where: { organizationId: orgId, active: true, barcodes: { none: {} }, ...(input.variantIds ? { id: { in: input.variantIds } } : {}) },
+    select: { id: true }, orderBy: [{ sku: "asc" }],
+  });
+  if (!targets.length) return { created: 0 };
+  await db.$transaction(async (tx) => {
+    for (const v of targets) await tx.barcode.create({ data: { organizationId: orgId, variantId: v.id, code: await allocateStoreBarcode(tx, orgId) } });
+    await audit({ organizationId: orgId, userId: user.id, action: "barcode.generate", details: { count: targets.length } }, tx);
+  }, { timeout: 60000 });
+  return { created: targets.length };
 });
 
 // ───────────── Images ─────────────

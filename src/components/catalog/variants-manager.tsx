@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Plus, Pencil, AlertTriangle, Scale, Package as PackageIcon } from "lucide-react";
+import { Plus, Pencil, AlertTriangle, Scale, Package as PackageIcon, Barcode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Field, Select, Switch, Textarea } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import { Card, CardHeader, Badge, EmptyState } from "@/components/ui/card";
 import { Table, THead, TH, TR, TD } from "@/components/ui/table";
 import { useI18n } from "@/lib/i18n/client";
 import { useAction } from "@/hooks/use-action";
-import { saveVariant } from "@/server/actions/catalog";
+import { saveVariant, newStoreBarcode } from "@/server/actions/catalog";
 import { formatUsd } from "@/lib/money";
 
 type Opt = { id: string; name: string };
@@ -32,6 +32,7 @@ export function VariantsManager({
   const { t, locale } = useI18n();
   const [form, setForm] = useState<Form | null>(null);
   const save = useAction(saveVariant, { success: t("common.saved") });
+  const gen = useAction(newStoreBarcode, { refresh: false });
   const kg = units.find((u) => u.code === "kg");
   const blank = (): Form => ({
     brandId: null, varietyId: null, labelAr: null, labelEn: null, sku: "", sellMode: "UNIT", packaging: "PACKED",
@@ -177,6 +178,10 @@ export function VariantsManager({
             <Field label={t("cat.reorderQty")}><Input inputMode="decimal" dir="ltr" value={form.reorderQty ?? ""} onChange={(e) => set("reorderQty", e.target.value || null)} /></Field>
             <Field label={t("cat.barcodes")} hint={t("cat.barcodesHint")} className="sm:col-span-2" error={save.fields.barcodes}>
               <Textarea dir="ltr" className="num min-h-16" value={form.barcodesText} onChange={(e) => set("barcodesText", e.target.value)} />
+              <Button type="button" variant="outline" size="sm" className="mt-2" loading={gen.pending} onClick={async () => {
+                const code = await gen.run({});
+                if (code) set("barcodesText", [form.barcodesText.trim(), code].filter(Boolean).join("\n"));
+              }}><Barcode className="size-4" />{t("bc.generate")}</Button>
             </Field>
             <div className="flex flex-wrap gap-6 sm:col-span-2">
               <Switch checked={form.trackStock} onChange={(v) => set("trackStock", v)} label={t("cat.trackStock")} />
