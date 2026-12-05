@@ -1,2 +1,2 @@
 /** Bump on each deploy-relevant change so /api/health shows which code is live. */
-export const BUILD = "2026-12-05.1";
+export const BUILD = "2026-12-05.2";

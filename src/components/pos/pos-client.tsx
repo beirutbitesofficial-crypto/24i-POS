@@ -267,14 +267,14 @@ export function PosClient({
     <div className="flex h-dvh flex-col overflow-hidden bg-ivory-100">
       {/* Top bar */}
       <header className="lux-dark flex h-16 shrink-0 items-center gap-3 px-3 sm:px-4">
-        <div className="hidden items-center gap-2.5 md:flex">
+        <div className="hidden shrink-0 items-center gap-2.5 md:flex">
           {settings.logoUrl
             // eslint-disable-next-line @next/next/no-img-element
             ? <img src={settings.logoUrl} alt="" className="size-10 rounded-full bg-ivory-100 object-cover" />
             : <div className="grid size-10 place-items-center rounded-full bg-gold-500 font-bold text-white">24i</div>}
-          <div className="leading-tight">
-            <div className="text-sm font-semibold text-white">{settings.storeName}</div>
-            <div className="flex items-center gap-1 text-[11px] text-gold-300"><Clock className="size-3" />{t("shift.number")} #{shift.number}</div>
+          <div className="hidden min-w-0 leading-tight lg:block">
+            <div className="max-w-40 truncate whitespace-nowrap text-sm font-semibold text-white">{settings.storeName}</div>
+            <div className="flex items-center gap-1 whitespace-nowrap text-[11px] text-gold-300"><Clock className="size-3" />{t("shift.number")} #{shift.number}</div>
           </div>
         </div>
         <div className="relative mx-auto w-full max-w-xl">
@@ -307,7 +307,7 @@ export function PosClient({
           <Link prefetch={false} href={user.canBackOffice ? "/dashboard" : "/shifts"}>{user.canBackOffice ? <LayoutDashboard className="size-5" /> : <Wallet className="size-5" />}<span className="hidden xl:inline">{user.canBackOffice ? t("pos.backOffice") : t("shift.my")}</span></Link>
         </Button>
         <ThemeSwitch dark className="hidden sm:inline-flex" /><LanguageSwitch dark className="hidden sm:inline-flex" />
-        <UserMenu name={user.name} role={user.role} dark />
+        <UserMenu name={user.name} role={user.role} dark compact />
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
