@@ -20,6 +20,7 @@ import { D, formatLbp, formatUsd, formatWeight, usdToLbp } from "@/lib/money";
 import { priceCart, type ChangeCurrency } from "@/lib/pricing";
 import { cn, uuid } from "@/lib/utils";
 import { completeSale, holdSale, listHeld, resumeHeld, approveVoid, registerPrint, logDrawerOpen } from "@/server/actions/pos";
+import { CameraScanButton } from "@/components/ui/camera-scanner";
 import { WeightDialog } from "./weight-dialog";
 import { PaymentDialog, type Tender } from "./payment-dialog";
 import { LineDialog } from "./line-dialog";
@@ -125,8 +126,8 @@ export function PosClient({
     setPicker(p);
   };
 
-  const onSearchEnter = () => {
-    const code = query.trim();
+  const onSearchEnter = (scanned?: string) => {
+    const code = (scanned ?? query).trim();
     if (!code) return;
     const hit = barcodeIndex.get(code);
     if (hit) { chooseVariant(hit.product, hit.variant); setQuery(""); return; }
@@ -287,6 +288,7 @@ export function PosClient({
           />
           {query && <button onClick={() => setQuery("")} className="absolute top-1/2 -translate-y-1/2 text-ink-400 end-3"><X className="size-4" /></button>}
         </div>
+        <CameraScanButton onCode={(c) => onSearchEnter(c)} className="size-11 shrink-0 rounded-xl border-ink-700 bg-ink-800 text-gold-300 hover:border-gold-400" />
         {settings.printMode === "BRIDGE" && settings.printBridgeUrl && (
           <Button variant="ghost" className="text-ink-300 hover:bg-ink-800 hover:text-white" title={t("pos.openDrawer")}
             onClick={async () => {

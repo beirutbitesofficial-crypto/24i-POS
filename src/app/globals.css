@@ -124,6 +124,8 @@
   --animate-shimmer: shimmer 1.4s linear infinite;
 }
 
+@keyframes scan-sweep { 0%,100% { top: 12% } 50% { top: 85% } }
+.scan-line { animation: scan-sweep 1.8s ease-in-out infinite; }
 @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes fade-out { from { opacity: 1 } to { opacity: 0 } }
 @keyframes fade-up { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }

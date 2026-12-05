@@ -8,6 +8,7 @@ import { Card, CardHeader, Badge, EmptyState } from "@/components/ui/card";
 import { Table, THead, TH, TR, TD } from "@/components/ui/table";
 import { useI18n } from "@/lib/i18n/client";
 import { useAction } from "@/hooks/use-action";
+import { CameraScanButton } from "@/components/ui/camera-scanner";
 import { saveVariant, newStoreBarcode } from "@/server/actions/catalog";
 import { formatUsd } from "@/lib/money";
 
@@ -178,10 +179,13 @@ export function VariantsManager({
             <Field label={t("cat.reorderQty")}><Input inputMode="decimal" dir="ltr" value={form.reorderQty ?? ""} onChange={(e) => set("reorderQty", e.target.value || null)} /></Field>
             <Field label={t("cat.barcodes")} hint={t("cat.barcodesHint")} className="sm:col-span-2" error={save.fields.barcodes}>
               <Textarea dir="ltr" className="num min-h-16" value={form.barcodesText} onChange={(e) => set("barcodesText", e.target.value)} />
-              <Button type="button" variant="outline" size="sm" className="mt-2" loading={gen.pending} onClick={async () => {
-                const code = await gen.run({});
-                if (code) set("barcodesText", [form.barcodesText.trim(), code].filter(Boolean).join("\n"));
-              }}><Barcode className="size-4" />{t("bc.generate")}</Button>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <CameraScanButton label onCode={(code) => set("barcodesText", form.barcodesText.split(/[\n,]+/).map((x) => x.trim()).includes(code) ? form.barcodesText : [form.barcodesText.trim(), code].filter(Boolean).join("\n"))} />
+                <Button type="button" variant="outline" size="sm" loading={gen.pending} onClick={async () => {
+                  const code = await gen.run({});
+                  if (code) set("barcodesText", [form.barcodesText.trim(), code].filter(Boolean).join("\n"));
+                }}><Barcode className="size-4" />{t("bc.generate")}</Button>
+              </div>
             </Field>
             <div className="flex flex-wrap gap-6 sm:col-span-2">
               <Switch checked={form.trackStock} onChange={(v) => set("trackStock", v)} label={t("cat.trackStock")} />
