@@ -12,10 +12,13 @@ function datasourceUrl(): string | undefined {
   if (!raw) return undefined;
   try {
     const u = new URL(raw);
-    if (!u.searchParams.has("connection_limit")) u.searchParams.set("connection_limit", process.env.DB_POOL_SIZE ?? "3");
+    // The transaction pooler (6543) accepts ~200 clients, so pages can run their queries in
+    // parallel (8); the session pooler/direct (5432) only ~15, so stay at 3 there.
+    const txPooler = u.port === "6543";
+    if (!u.searchParams.has("connection_limit")) u.searchParams.set("connection_limit", process.env.DB_POOL_SIZE ?? (txPooler ? "8" : "3"));
     if (!u.searchParams.has("pool_timeout")) u.searchParams.set("pool_timeout", "30");
     // Supabase transaction pooler (port 6543) needs pgbouncer mode (no prepared statements)
-    if (u.port === "6543" && !u.searchParams.has("pgbouncer")) u.searchParams.set("pgbouncer", "true");
+    if (txPooler && !u.searchParams.has("pgbouncer")) u.searchParams.set("pgbouncer", "true");
     return u.toString();
   } catch {
     return raw;

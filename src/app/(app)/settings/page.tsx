@@ -1,6 +1,6 @@
 import { requirePageOrgUser } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n/server";
-import { getSettings, mediaUrl } from "@/server/context";
+import { getSettingsFresh as getSettings, mediaUrl } from "@/server/context";
 import { PageHeader } from "@/components/ui/card";
 import { SettingsForm } from "@/components/settings/settings-form";
 

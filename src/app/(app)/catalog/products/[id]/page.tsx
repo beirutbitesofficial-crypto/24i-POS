@@ -20,16 +20,16 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const { t, locale } = await getI18n();
   const { id } = await params;
   const orgId = user.organizationId;
-  const product = await db.product.findFirst({
+  // Everything in one parallel wave (one database round-trip instead of two)
+  const [product, categories, brands, units, suppliers, history] = await Promise.all([
+    db.product.findFirst({
     where: { id, organizationId: orgId },
     include: {
       brands: { include: { brand: true } },
       varieties: { orderBy: { sortOrder: "asc" }, include: { _count: { select: { variants: true } } } },
       variants: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], include: { barcodes: true, unit: true, brand: true, variety: true } },
     },
-  });
-  if (!product) notFound();
-  const [categories, brands, units, suppliers, history] = await Promise.all([
+    }),
     db.category.findMany({ where: { organizationId: orgId }, orderBy: { sortOrder: "asc" } }),
     db.brand.findMany({ where: { organizationId: orgId, active: true }, orderBy: { nameEn: "asc" } }),
     db.unit.findMany({ where: { organizationId: orgId, active: true }, orderBy: { code: "asc" } }),
@@ -39,6 +39,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
       orderBy: { createdAt: "desc" }, take: 15, include: { variant: { select: { sku: true } } },
     }),
   ]);
+  if (!product) notFound();
   const canCost = can(user.role, "catalog.costs");
   const productBrandIds = product.brands.map((b) => b.brandId);
 

@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import type { Role } from "@prisma/client";
 import { db } from "./db";
 import { can, type Permission } from "./permissions";
+import { ttlCache } from "./ttl-cache";
 
 export const SESSION_COOKIE = "pos24i_session";
 const SESSION_HOURS = 14;
@@ -103,6 +104,7 @@ export async function logout() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) await db.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  clearSessionCache();
   jar.delete(SESSION_COOKIE);
 }
 
@@ -123,6 +125,16 @@ function toCurrentUser(u: {
 }
 
 /**
+ * Session rows cached for 20 s per process: saves one database round-trip on almost every
+ * click. Logout and user changes call clearSessionCache(); other processes catch up within 20 s.
+ */
+const sessionCache = ttlCache<Awaited<ReturnType<typeof loadSession>>>(20_000);
+function loadSession(tokenHash: string) {
+  return db.session.findUnique({ where: { tokenHash }, include: { user: { include: { organization: true } } } });
+}
+export const clearSessionCache = () => sessionCache.clear();
+
+/**
  * Resolve the current user from the session cookie (null if signed out / expired).
  * Memoised per request: layout + page + actions share one DB lookup.
  */
@@ -130,16 +142,15 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const session = await db.session.findUnique({
-    where: { tokenHash: sha256(token) },
-    include: { user: { include: { organization: true } } },
-  });
+  const tokenHash = sha256(token);
+  const session = await sessionCache.get(tokenHash, () => loadSession(tokenHash));
   if (!session || session.expiresAt < new Date()) return null;
   const u = session.user;
   if (!u.active) return null;
   if (!u.isPlatformAdmin && (!u.organization || !u.organization.active)) return null;
   // Sliding expiry, written at most every 10 minutes
   if (Date.now() - session.lastSeenAt.getTime() > 10 * 60_000) {
+    session.lastSeenAt = new Date(); // the cached copy too, so this runs once per 10 minutes
     // Fire-and-forget: never make the page wait for this bookkeeping write
     void db.session.update({
       where: { id: session.id },

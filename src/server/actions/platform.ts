@@ -1,7 +1,7 @@
 "use server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { hashPassword, requirePlatformAdmin } from "@/lib/auth";
+import { clearSessionCache, hashPassword, requirePlatformAdmin } from "@/lib/auth";
 import { BusinessError, toActionError, type ActionResult } from "../action";
 import { audit } from "../audit";
 import { provisionOrganization } from "../services/org";
@@ -49,7 +49,7 @@ const updateSchema = z.object({ id: z.string(), name: z.string().trim().min(2).m
 export async function updateOrganization(raw: z.input<typeof updateSchema>) {
   return run(async (adminId) => {
     const input = updateSchema.parse(raw);
-    await db.organization.update({ where: { id: input.id }, data: { name: input.name, nameAr: input.nameAr || null, active: input.active, modules: input.modules, notes: input.notes ?? null } });
+    await db.organization.update({ where: { id: input.id }, data: { name: input.name, nameAr: input.nameAr || null, active: input.active, modules: input.modules, notes: input.notes ?? null } }); clearSessionCache();
     if (!input.active) await db.session.deleteMany({ where: { user: { organizationId: input.id } } });
     await audit({ organizationId: input.id, userId: adminId, action: "platform.org_update", entity: "Organization", entityId: input.id, details: { active: input.active, modules: input.modules } });
     return { id: input.id };
@@ -81,7 +81,7 @@ export async function savePlatformUser(raw: z.input<typeof userSchema>) {
     if (input.id) {
       const u = await db.user.findFirst({ where: { id: input.id, organizationId: input.organizationId } });
       if (!u) throw new BusinessError("NOT_FOUND");
-      await db.user.update({ where: { id: u.id }, data: { ...data, ...(input.password ? { failedLogins: 0, lockedUntil: null } : {}) } });
+      await db.user.update({ where: { id: u.id }, data: { ...data, ...(input.password ? { failedLogins: 0, lockedUntil: null } : {}) } }); clearSessionCache();
       if (input.password || !input.active) await db.session.deleteMany({ where: { userId: u.id } });
       await audit({ organizationId: input.organizationId, userId: adminId, action: "platform.user_update", entity: "User", entityId: u.id });
       return { id: u.id };

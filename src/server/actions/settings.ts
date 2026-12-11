@@ -1,7 +1,8 @@
 "use server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { hashPassword, requireOrgUser } from "@/lib/auth";
+import { clearSessionCache, hashPassword, requireOrgUser } from "@/lib/auth";
+import { clearSettingsCache } from "../context";
 import { orgAction, BusinessError, toActionError, type ActionResult } from "../action";
 import { audit } from "../audit";
 import { storeUpload } from "../services/media";
@@ -44,7 +45,7 @@ export const saveSettings = orgAction(
     await db.storeSettings.update({
       where: { organizationId: user.organizationId },
       data: { ...input, ...(rateChanged ? { exchangeRateUpdated: new Date() } : {}) },
-    });
+    }); clearSettingsCache(user.organizationId);
     await audit({ organizationId: user.organizationId, userId: user.id, action: "settings.update",
       details: rateChanged ? { exchangeRate: { from: before.exchangeRate.toString(), to: input.exchangeRate } } : undefined });
     return { ok: true };
@@ -57,11 +58,11 @@ export async function uploadLogo(form: FormData): Promise<ActionResult<{ id: str
     // kind=receipt → thermal-friendly receipt logo; otherwise the main store logo
     const field = form.get("kind") === "receipt" ? "receiptLogoId" : "logoId";
     if (form.get("remove") === "1") {
-      await db.storeSettings.update({ where: { organizationId: user.organizationId }, data: { [field]: null } });
+      await db.storeSettings.update({ where: { organizationId: user.organizationId }, data: { [field]: null } }); clearSettingsCache(user.organizationId);
       return { ok: true, data: { id: null } };
     }
     const media = await storeUpload(user.organizationId, form.get("file") as File);
-    await db.storeSettings.update({ where: { organizationId: user.organizationId }, data: { [field]: media.id } });
+    await db.storeSettings.update({ where: { organizationId: user.organizationId }, data: { [field]: media.id } }); clearSettingsCache(user.organizationId);
     return { ok: true, data: { id: media.id } };
   } catch (e) {
     return toActionError(e);
@@ -97,13 +98,13 @@ export const saveUser = orgAction(
         const admins = await db.user.count({ where: { organizationId: orgId, role: "ADMIN", active: true, id: { not: existing.id } } });
         if (admins === 0) throw new BusinessError("LAST_ADMIN");
       }
-      await db.user.update({ where: { id: existing.id }, data });
+      await db.user.update({ where: { id: existing.id }, data }); clearSessionCache();
       if (input.password || !input.active) await db.session.deleteMany({ where: { userId: existing.id, ...(existing.id === user.id ? { NOT: { userId: user.id } } : {}) } });
       await audit({ organizationId: orgId, userId: user.id, action: "user.update", entity: "User", entityId: existing.id, details: { role: input.role, active: input.active, passwordChanged: !!input.password } });
       return { id: existing.id };
     }
     if (!input.password) throw new BusinessError("WEAK_PASSWORD");
-    const u = await db.user.create({ data: { ...data, organizationId: orgId, passwordHash: await hashPassword(input.password) } });
+    const u = await db.user.create({ data: { ...data, organizationId: orgId, passwordHash: await hashPassword(input.password) } }); clearSessionCache();
     await audit({ organizationId: orgId, userId: user.id, action: "user.create", entity: "User", entityId: u.id, details: { role: input.role } });
     return { id: u.id };
   },
