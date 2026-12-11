@@ -11,6 +11,7 @@ import { nextNumber } from "../counter";
 import { storeEan13 } from "@/lib/barcode";
 import type { Tx } from "@/lib/db";
 import { storeUpload } from "../services/media";
+import { applySheetPlan, planSheet, readSheet, type SheetPlan } from "../services/catalog-sheet";
 
 const name = z.string().trim().min(1).max(120);
 const optStr = (max = 200) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
@@ -359,6 +360,36 @@ export async function importVariantsCsv(form: FormData): Promise<ActionResult<{ 
       await audit({ organizationId: user.organizationId, userId: user.id, action: "catalog.import", details: { updated, skipped } }, tx);
     }, { timeout: 60000 });
     return { ok: true, data: { updated, skipped } };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+// ───────────── Fill-in Excel sheet (download → fill offline → upload) ─────────────
+async function sheetFromForm(form: FormData) {
+  const user = await requireOrgUser("catalog.manage");
+  const file = form.get("file");
+  if (!(file instanceof File) || file.size === 0 || file.size > 5 * 1024 * 1024) throw new BusinessError("INVALID_FILE");
+  const rows = await readSheet(file);
+  const plan = await planSheet(user.organizationId, rows, { canCost: can(user.role, "catalog.costs"), canStock: can(user.role, "inventory.manage") });
+  return { user, plan };
+}
+
+/** Step 1: read the uploaded sheet and show what would change. Nothing is written. */
+export async function previewCatalogSheet(form: FormData): Promise<ActionResult<SheetPlan>> {
+  try {
+    return { ok: true, data: (await sheetFromForm(form)).plan };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** Step 2: re-read the same file on the server (never trust a client-side plan) and apply it. */
+export async function applyCatalogSheet(form: FormData): Promise<ActionResult<Awaited<ReturnType<typeof applySheetPlan>>>> {
+  try {
+    const { user, plan } = await sheetFromForm(form);
+    if (!plan.changes.length) throw new BusinessError("SHEET_NOTHING_TO_APPLY");
+    return { ok: true, data: await applySheetPlan(user.organizationId, user.id, plan) };
   } catch (e) {
     return toActionError(e);
   }
