@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تركيب 24i POS عالكمبيوتر</title>
+<style>
+  :root { --bg:#fbf8f1; --card:#fff; --ink:#2b2416; --muted:#6e6350; --gold:#b8913a; --line:#e7dcc4; --warn:#fff4e0; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.8 "Segoe UI", Tahoma, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:28px; margin:0 0 4px; } h2 { font-size:21px; margin:34px 0 10px; color:var(--gold); }
+  .sub { color:var(--muted); margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin:12px 0; }
+  .warn { background:var(--warn); }
+  code, kbd { direction:ltr; unicode-bidi:embed; background:#f2ebdb; padding:1px 6px; border-radius:5px; font-family:Consolas, monospace; font-size:15px; }
+  ol li, ul li { margin:6px 0; }
+  .num { display:inline-block; width:30px; height:30px; line-height:30px; text-align:center; border-radius:50%; background:var(--gold); color:#fff; font-weight:bold; margin-left:8px; }
+</style>
+</head>
+<body><main>
+<h1>تركيب 24i POS عالكمبيوتر (أوفلاين)</h1>
+<div class="sub">السيستم كلو بيصير عالـPC: بيشتغل بلا إنترنت، بلا hosting، وبتشوفو من تلفونك من أي محل.</div>
+
+<h2><span class="num">1</span>قبل ما تبلّش</h2>
+<div class="card">
+<ul>
+  <li>كمبيوتر Windows 10 أو 11، وعليه إنترنت <b>بس وقت التركيب</b> (بينزّل حوالي 400MB).</li>
+  <li>حضّر عنوان الداتابيز الأونلاين: من <b>Hostinger ← الموقع ← Environment variables</b>، انسخ قيمة <code>DATABASE_URL</code> (بتبلّش بـ <code>postgresql://</code>). <b>لا تبعتها لحدا ولا تلزقها بالشات.</b></li>
+  <li>سكّر الكاشير الأونلاين وقت النقل حتى ما يصير بيع أونلاين بعد ما تنقل الداتا.</li>
+</ul>
+</div>
+
+<h2><span class="num">2</span>التركيب</h2>
+<div class="card">
+<ol>
+  <li>فكّ الـzip كلّو (كليك يمين ← <b>Extract All</b>). ما تشغّل من جوّا الـzip.</li>
+  <li>دبل كليك على <b>INSTALL.cmd</b>، وبيطلب صلاحية Administrator: اكبس <b>Yes</b>.</li>
+  <li>إذا طلع "Windows protected your PC": اكبس <b>More info ← Run anyway</b>.</li>
+  <li>بيبلّش ينزّل ويركّب لحالو (8 خطوات، بين 10 و20 دقيقة).</li>
+  <li>بالخطوة 6 بيطلب <code>DATABASE_URL</code>: الزقها بكليك يمين واكبس Enter. ما رح تبيّن عالشاشة، وهيدا طبيعي.</li>
+  <li>بالآخر بيكتب بالأخضر <b>DONE</b> ومنيطلع على الـdesktop أيقونة <b>24i POS</b>.</li>
+</ol>
+</div>
+<div class="card">افتح الأيقونة وفوت بنفس اليوزر والباسوورد يلي كنت تستعملن. كل الأصناف والأسعار والفواتير موجودين.</div>
+
+<h2><span class="num">3</span>الشوفة من برّا المحل (Tailscale، مجاني)</h2>
+<div class="card">
+<ol>
+  <li>عالـPC: نزّل Tailscale من <code>tailscale.com/download</code> وفوت بحساب Google.</li>
+  <li>عالتلفون: نزّل تطبيق <b>Tailscale</b> من الـApp Store / Play Store وفوت <b>بنفس الحساب</b>.</li>
+  <li>بتطبيق Tailscale بيطلعلك اسم الكمبيوتر ورقم بيبلّش بـ <code>100.</code></li>
+  <li>افتح عالتلفون: <code>http://100.x.x.x:3000</code> (حط الرقم يلي طلعلك) وحطّها بالـHome screen.</li>
+</ol>
+<p>بتشتغل من أي محل بشرط الـPC يكون شغّال وعليه إنترنت. ما حدا غير الأجهزة يلي بحسابك بيقدر يوصل.</p>
+</div>
+<div class="card">من تلفون أو تابلت <b>جوّا المحل</b> على نفس الواي فاي، بتفتح العنوان يلي بيطلع بآخر التركيب، متل <code>http://192.168.1.20:3000</code>، حتى لو الإنترنت مقطوع.</div>
+
+<h2><span class="num">4</span>الـBackup</h2>
+<div class="card">
+<ul>
+  <li>كل ليلة الساعة 11:30 بتنحفظ نسخة لحالها بـ <code>C:\24iPOS\backups</code> (آخر 30 يوم). إذا الكمبيوتر مطفى، بتنعمل أول ما يشتغل.</li>
+  <li><b>مستحسن جداً</b>: ركّب Google Drive for desktop، واختار <b>Mirror files</b>، واعمل فولدر <code>24i-backups</code> جوّا My Drive.</li>
+  <li>افتح Notepad كـAdministrator واكتب مسار الفولدر، مثلاً <code>C:\Users\Shop\My Drive\24i-backups</code>، واحفظو بإسم <code>C:\24iPOS\config\backup-copy-to.txt</code>. هيك كل نسخة بتطلع عالـcloud.</li>
+</ul>
+</div>
+
+<h2><span class="num">5</span>مهم</h2>
+<div class="card warn">
+<ul>
+  <li><b>حطّ UPS عالكمبيوتر.</b> إذا انقطعت الكهربا فجأة ممكن تضيع آخر عملية.</li>
+  <li>لا تمحي فولدر <code>C:\24iPOS</code>: فيه كل الداتا.</li>
+  <li>بعد ما تتأكد إنو كل شي ماشي عالـPC، فيك توقف الـHostinger.</li>
+  <li>إذا ما فتح شي: طفّي الكمبيوتر وولّعو. إذا بعدو ما فتح، ابعت لـ24i الفولدر <code>C:\24iPOS\logs</code>.</li>
+  <li>نسخة جديدة من البرنامج: بتفكّ الـzip الجديد ودبل كليك على <b>UPDATE.cmd</b>. الداتا بتضل متل ما هي.</li>
+</ul>
+</div>
+</main></body>
+</html>

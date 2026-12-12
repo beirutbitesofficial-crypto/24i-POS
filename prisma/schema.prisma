@@ -9,6 +9,8 @@ generator client {
   // Load relations with SQL JOINs (1 round-trip instead of 1 per relation level).
   // Matters a lot when the database is far from the app server.
   previewFeatures = ["relationJoins"]
+  // "windows" = engine for the offline install on the shop PC (windows/ package)
+  binaryTargets   = ["native", "windows"]
 }
 
 datasource db {
