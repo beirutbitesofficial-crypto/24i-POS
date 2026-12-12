@@ -203,17 +203,19 @@ export const startCount = orgAction("inventory.manage", z.object({ categoryId: o
 
 export const saveCount = orgAction(
   "inventory.manage",
-  z.object({ countId: z.string(), items: z.array(z.object({ variantId: z.string(), countedQty: z.string().nullable() })) }),
+  z.object({ countId: z.string(), notes: z.string().max(20000).nullable().optional(), items: z.array(z.object({ variantId: z.string(), countedQty: z.string().nullable() })) }),
   async (input, user) => {
     const count = await db.stockCount.findFirst({ where: { id: input.countId, organizationId: user.organizationId } });
     if (!count || count.status !== "OPEN") throw new BusinessError("COUNT_NOT_OPEN");
-    await db.$transaction(
-      input.items.map((i) => {
+    // Saving never touches stock: only "post" does.
+    await db.$transaction([
+      ...(input.notes !== undefined ? [db.stockCount.update({ where: { id: count.id }, data: { notes: input.notes?.trim() || null } })] : []),
+      ...input.items.map((i) => {
         const v = i.countedQty === null || i.countedQty.trim() === "" ? null : i.countedQty.trim();
         if (v !== null && !/^\d+(\.\d{1,3})?$/.test(v)) throw new BusinessError("VALIDATION");
         return db.stockCountItem.update({ where: { countId_variantId: { countId: count.id, variantId: i.variantId } }, data: { countedQty: v } });
       }),
-    );
+    ]);
     return { id: count.id };
   },
 );

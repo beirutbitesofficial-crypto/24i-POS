@@ -37,7 +37,7 @@ const NAV: Section[] = [
       { href: "/inventory/purchases", label: "nav.purchases", icon: ShoppingBag, perm: "inventory.manage", module: "inventory", advanced: true },
       { href: "/inventory/adjust", label: "nav.adjust", icon: SlidersHorizontal, perm: "inventory.manage", module: "inventory", advanced: true },
       { href: "/inventory/convert", label: "nav.convert", icon: Repeat, perm: "inventory.manage", module: "inventory", advanced: true },
-      { href: "/inventory/counts", label: "nav.counts", icon: ClipboardList, perm: "inventory.manage", module: "inventory", advanced: true },
+      { href: "/inventory/counts", label: "nav.counts", icon: ClipboardList, perm: "inventory.manage", module: "inventory" },
       { href: "/inventory/lots", label: "nav.expiry", icon: CalendarClock, perm: "inventory.view", module: "inventory" },
       { href: "/inventory/reorder", label: "nav.reorder", icon: ListChecks, perm: "inventory.view", module: "inventory" },
       { href: "/inventory/movements", label: "nav.movements", icon: History, perm: "inventory.view", module: "inventory", advanced: true },
