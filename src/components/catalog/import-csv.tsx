@@ -52,7 +52,7 @@ export function ImportCsvButton() {
 
   const errors = plan?.issues.filter((i) => i.level === "error") ?? [];
   const warns = plan?.issues.filter((i) => i.level === "warn") ?? [];
-  const n = (k: "price" | "cost" | "barcodes" | "count") => plan?.changes.filter((c) => c[k]).length ?? 0;
+  const n = (k: "price" | "cost" | "barcodes" | "count" | "brand") => plan?.changes.filter((c) => c[k]).length ?? 0;
 
   return (
     <>
@@ -90,8 +90,8 @@ export function ImportCsvButton() {
           {plan && (
             <section className="space-y-3">
               <h3 className="text-sm font-semibold">3. {t("sheet.step3")}</h3>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {([["price", "sheet.nPrices"], ["cost", "sheet.nCosts"], ["barcodes", "sheet.nBarcodes"], ["count", "sheet.nCounts"]] as const).map(([k, label]) => (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {([["price", "sheet.nPrices"], ["cost", "sheet.nCosts"], ["barcodes", "sheet.nBarcodes"], ["count", "sheet.nCounts"], ["brand", "sheet.nBrands"]] as const).map(([k, label]) => (
                   <div key={k} className="rounded-lg border border-ivory-300 bg-white p-3">
                     <div className="text-xl font-semibold tabular-nums">{n(k)}</div>
                     <div className="text-xs text-muted">{t(label)}</div>
@@ -124,7 +124,7 @@ export function ImportCsvButton() {
                       <tr>
                         <th className="p-2 text-start">SKU</th><th className="p-2 text-start">{t("sheet.item")}</th>
                         <th className="p-2 text-start">{t("sheet.colPrice")}</th><th className="p-2 text-start">{t("sheet.colCost")}</th>
-                        <th className="p-2 text-start">{t("sheet.colBarcode")}</th><th className="p-2 text-start">{t("sheet.colCount")}</th>
+                        <th className="p-2 text-start">{t("sheet.colBarcode")}</th><th className="p-2 text-start">{t("sheet.colCount")}</th><th className="p-2 text-start">{t("sheet.colBrand")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -136,6 +136,7 @@ export function ImportCsvButton() {
                           <td className="p-2 tabular-nums" dir="ltr">{c.cost ? <Delta from={c.cost.from} to={c.cost.to} /> : ""}</td>
                           <td className="p-2 tabular-nums" dir="ltr">{c.barcodes?.join(" ") ?? ""}</td>
                           <td className="p-2 tabular-nums" dir="ltr">{c.count ? <Delta from={c.count.from} to={c.count.to} /> : ""}</td>
+                          <td className="p-2">{c.brand ? `${c.brand.from ?? "—"} ← ${c.brand.to ?? "—"}` : ""}</td>
                         </tr>
                       ))}
                     </tbody>

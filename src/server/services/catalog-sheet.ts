@@ -32,6 +32,7 @@ const HEADERS = {
   newPriceLbp: { label: "✏️ سعر جديد ل.ل", aliases: ["سعر جديد ل.ل", "new price lbp", "price lbp", "price_lbp"] },
   newCost: { label: "✏️ كلفة جديدة $", aliases: ["كلفة جديدة $", "كلفة جديدة", "new cost", "cost"] },
   newBarcode: { label: "✏️ باركود جديد", aliases: ["باركود جديد", "new barcode", "barcode", "barcodes"] },
+  newBrand: { label: "✏️ ماركة جديدة", aliases: ["ماركة جديدة", "الماركة الصحيحة", "new brand"] },
   counted: { label: "✏️ الكمية الموجودة (جرد)", aliases: ["الكمية الموجودة (جرد)", "الكمية الموجودة", "جرد", "counted", "counted qty", "stock count"] },
   // Accepted on upload only (columns of the older CSV export)
   wholesale: { label: "", aliases: ["wholesale_price"] },
@@ -41,8 +42,8 @@ const HEADERS = {
 } as const;
 type Key = keyof typeof HEADERS;
 
-const SHEET_ORDER: Key[] = ["sku", "item", "brand", "category", "mode", "curPrice", "curPriceLbp", "curCost", "curBarcode", "curStock", "missing", "newPrice", "newPriceLbp", "newCost", "newBarcode", "counted"];
-const EDITABLE: Key[] = ["newPrice", "newPriceLbp", "newCost", "newBarcode", "counted"];
+const SHEET_ORDER: Key[] = ["sku", "item", "brand", "category", "mode", "curPrice", "curPriceLbp", "curCost", "curBarcode", "curStock", "missing", "newPrice", "newPriceLbp", "newCost", "newBarcode", "newBrand", "counted"];
+const EDITABLE: Key[] = ["newPrice", "newPriceLbp", "newCost", "newBarcode", "newBrand", "counted"];
 
 const norm = (s: string) => s.replace(/[✏️️]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -64,6 +65,15 @@ export async function buildCatalogSheet(orgId: string, scope: SheetScope, canCos
     }),
     pricing(orgId),
   ]);
+  // Category → brand → item, so each brand's items sit together (no brand last)
+  const coll = new Intl.Collator("ar");
+  vs.sort((a, b) =>
+    (a.product.category.sortOrder - b.product.category.sortOrder) ||
+    coll.compare(a.product.category.nameAr, b.product.category.nameAr) ||
+    (a.brand ? 0 : 1) - (b.brand ? 0 : 1) ||
+    coll.compare(a.brand?.nameAr ?? "", b.brand?.nameAr ?? "") ||
+    coll.compare(a.product.nameAr, b.product.nameAr) ||
+    coll.compare(a.sku, b.sku));
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "24i POS";
@@ -72,7 +82,7 @@ export async function buildCatalogSheet(orgId: string, scope: SheetScope, canCos
   ws.columns = order.map((k) => ({
     header: HEADERS[k].label,
     key: k,
-    width: { sku: 12, item: 40, brand: 14, category: 16, mode: 9, missing: 30, curBarcode: 16, newBarcode: 18, counted: 16 }[k as string] ?? 13,
+    width: { sku: 12, item: 40, brand: 14, category: 16, mode: 9, missing: 30, curBarcode: 16, newBarcode: 18, newBrand: 16, counted: 16 }[k as string] ?? 13,
   }));
 
   let n = 0;
@@ -133,9 +143,10 @@ export async function buildCatalogSheet(orgId: string, scope: SheetScope, canCos
     "2. الخانة الفاضية = ما بيتغيّر شي. عبّي بس اللي بدك تغيّرو.",
     "3. سعر جديد: يا بالدولار يا بالليرة، مش الاتنين. إذا كتبت بالليرة، السيستم بيحوّلو عالدولار حسب سعر الصرف.",
     "4. باركود جديد: امسح الباركود بالـ scanner جوّا الخانة. إذا في أكتر من واحد، افصل بينهن بمسافة. الباركود القديم بيضل.",
-    "5. الكمية الموجودة (جرد): اكتب شو في فعلياً بالمحل. السيستم بيعمل جرد وبيصحّح المخزون. للكيلو فيك تكتب كسور (مثلاً 2.5)، للحبة عدد صحيح.",
-    "6. ما تمحي عامود الـ SKU ولا تغيّرو: هيك السيستم بيعرف أي صنف.",
-    "7. بعد ما تخلص: الكتالوج ← المنتجات ← استيراد/تصدير ← ارفع الملف. رح تشوف شو رح يتغيّر قبل ما تأكّد.",
+    "5. ماركة جديدة: اكتب اسم الماركة الصحيحة للصنف. إذا الماركة مش موجودة، السيستم بيعملها. لتشيل الماركة اكتب: بلا",
+    "6. الكمية الموجودة (جرد): اكتب شو في فعلياً بالمحل. السيستم بيعمل جرد وبيصحّح المخزون. للكيلو فيك تكتب كسور (مثلاً 2.5)، للحبة عدد صحيح.",
+    "7. ما تمحي عامود الـ SKU ولا تغيّرو: هيك السيستم بيعرف أي صنف.",
+    "8. بعد ما تخلص: الكتالوج ← المنتجات ← استيراد/تصدير ← ارفع الملف. رح تشوف شو رح يتغيّر قبل ما تأكّد.",
     "",
     `سعر الصرف وقت التصدير: ${pr.rate.toString()} ل.ل للدولار`,
   ].forEach((t, i) => {
@@ -257,6 +268,7 @@ export interface PlannedChange {
   active?: boolean;
   barcodes?: string[];
   count?: { from: string; to: string };
+  brand?: { from: string | null; to: string | null };
 }
 export interface SheetIssue { line: number; sku: string; message: string; level: "error" | "warn" }
 export interface SheetPlan { changes: PlannedChange[]; issues: SheetIssue[]; rows: number }
@@ -275,7 +287,7 @@ export async function planSheet(orgId: string, rows: SheetRow[], perms: { canCos
   const skus = [...new Set(rows.map((r) => String(r.cells.sku).trim()))];
   const vs = await db.productVariant.findMany({
     where: { organizationId: orgId, sku: { in: skus } },
-    include: { product: true, unit: true, barcodes: true },
+    include: { product: true, unit: true, barcodes: true, brand: true },
   });
   const bySku = new Map(vs.map((v) => [v.sku, v]));
 
@@ -361,7 +373,15 @@ export async function planSheet(orgId: string, rows: SheetRow[], perms: { canCos
       else if (!D(v.stockQty).eq(qty3(counted))) ch.count = { from: v.stockQty.toString(), to: qty3(counted).toString() };
     }
 
-    if (ch.price || ch.cost || ch.wholesale || ch.minStock !== undefined || ch.reorderQty !== undefined || ch.active !== undefined || ch.barcodes || ch.count) changes.push(ch);
+    if (r.cells.newBrand !== null && r.cells.newBrand !== undefined) {
+      const name = String(r.cells.newBrand).replace(/\s+/g, " ").trim();
+      const clear = ["بلا", "بلا ماركة", "-", "none"].includes(name.toLowerCase());
+      if (name.length > 60) issue("اسم الماركة طويل كتير");
+      else if (clear) { if (v.brand) ch.brand = { from: v.brand.nameAr, to: null }; }
+      else if (!v.brand || ![v.brand.nameAr, v.brand.nameEn].some((x) => x.trim().toLowerCase() === name.toLowerCase())) ch.brand = { from: v.brand?.nameAr ?? null, to: name };
+    }
+
+    if (ch.brand || ch.price || ch.cost || ch.wholesale || ch.minStock !== undefined || ch.reorderQty !== undefined || ch.active !== undefined || ch.barcodes || ch.count) changes.push(ch);
   }
   return { changes, issues, rows: rows.length };
 }
@@ -374,8 +394,23 @@ function splitCodes(v: Cell | undefined): string[] {
 }
 
 export async function applySheetPlan(orgId: string, userId: string, plan: SheetPlan) {
-  const counts = { prices: 0, costs: 0, barcodes: 0, counts: 0, other: 0 };
+  const counts = { prices: 0, costs: 0, barcodes: 0, counts: 0, brands: 0, newBrands: 0, other: 0 };
   await db.$transaction(async (tx: Tx) => {
+    // Brand names typed in the sheet → brand ids (creating missing brands once)
+    const allBrands = await tx.brand.findMany({ where: { organizationId: orgId } });
+    const brandKey = (x: string) => x.replace(/\s+/g, " ").trim().toLowerCase();
+    const brandId = new Map<string, string>();
+    for (const b of allBrands) { brandId.set(brandKey(b.nameEn), b.id); brandId.set(brandKey(b.nameAr), b.id); }
+    const resolveBrand = async (name: string) => {
+      const k = brandKey(name);
+      let id = brandId.get(k);
+      if (!id) {
+        id = (await tx.brand.create({ data: { organizationId: orgId, nameAr: name.trim(), nameEn: name.trim() } })).id;
+        brandId.set(k, id);
+        counts.newBrands++;
+      }
+      return id;
+    };
     const ids = plan.changes.filter((c) => c.count).map((c) => c.variantId);
     const locked = ids.length ? await lockVariants(tx, orgId, ids) : new Map();
     for (const c of plan.changes) {
@@ -388,6 +423,16 @@ export async function applySheetPlan(orgId: string, userId: string, plan: SheetP
       if (c.minStock !== undefined) { data.minStock = c.minStock; counts.other++; }
       if (c.reorderQty !== undefined) { data.reorderQty = c.reorderQty; counts.other++; }
       if (c.active !== undefined) { data.active = c.active; counts.other++; }
+      if (c.brand) {
+        const id = c.brand.to ? await resolveBrand(c.brand.to) : null;
+        data.brandId = id;
+        if (id) {
+          const v = await tx.productVariant.findUniqueOrThrow({ where: { id: c.variantId }, select: { productId: true } });
+          const link = await tx.productBrand.findUnique({ where: { productId_brandId: { productId: v.productId, brandId: id } } });
+          if (!link) await tx.productBrand.create({ data: { organizationId: orgId, productId: v.productId, brandId: id } });
+        }
+        counts.brands++;
+      }
       if (Object.keys(data).length) await tx.productVariant.update({ where: { id: c.variantId, organizationId: orgId }, data });
       for (const code of c.barcodes ?? []) {
         await tx.barcode.create({ data: { organizationId: orgId, variantId: c.variantId, code } });

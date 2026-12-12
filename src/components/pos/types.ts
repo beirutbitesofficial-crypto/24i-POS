@@ -9,6 +9,8 @@ export interface PosVariant {
   stock: string;
   trackStock: boolean;
   barcodes: string[];
+  brandId: string | null;
+  brandName: string | null;
   search: string;
 }
 
