@@ -1,17 +1,20 @@
 # Copies ALL 24i POS data from the online database (Supabase) into this PC.
 # Used once by install.ps1. Run it again (as Administrator) only if you want to
 # replace the PC's data with the online data - the PC's current data is backed up first.
-param([string]$Root = 'C:\24iPOS', [switch]$FromInstall)
+param([string]$Root = 'C:\24iPOS', [switch]$FromInstall, [string]$Url = '')
 
 $ErrorActionPreference = 'Stop'
 $pgBin = "$Root\pgsql\bin"; $PgPort = 5433
 $posPw = Get-Content "$Root\config\db-pos.txt" -Raw
 
-Write-Host ""
-Write-Host "Paste the online database address (DATABASE_URL from Hostinger -> Environment variables)." -ForegroundColor Cyan
-Write-Host "It starts with postgresql://   Right-click to paste, then Enter. Leave empty to skip."
-$sec = Read-Host -AsSecureString "DATABASE_URL"
-$conn = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+if ($Url) { $conn = $Url }
+else {
+  Write-Host ""
+  Write-Host "Paste the online database address (DATABASE_URL from Hostinger -> Environment variables)." -ForegroundColor Cyan
+  Write-Host "It starts with postgresql://   Paste with Ctrl+V or right-click, then press Enter. Leave empty to skip."
+  $conn = Read-Host "DATABASE_URL"
+  Clear-Host
+}
 $conn = "$conn".Trim().Trim('"').Trim("'")
 if (-not $conn) {
   Write-Host "  skipped - the PC starts with an EMPTY database. Run C:\24iPOS\import-from-cloud.ps1 later." -ForegroundColor Yellow
