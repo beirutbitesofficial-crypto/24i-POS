@@ -168,7 +168,7 @@ $browser = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
              "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $ws = New-Object -ComObject WScript.Shell
 $lnk = $ws.CreateShortcut("$env:PUBLIC\Desktop\24i POS.lnk")
-if ($browser) { $lnk.TargetPath = $browser; $lnk.Arguments = "--app=http://localhost:$AppPort --kiosk-printing" }
+if ($browser) { $lnk.TargetPath = $browser; $lnk.Arguments = "--user-data-dir=`"$Root\browser`" --app=http://localhost:$AppPort --kiosk-printing" }
 else { $lnk.TargetPath = "http://localhost:$AppPort" }
 if (Test-Path "$Root\icon.ico") { $lnk.IconLocation = "$Root\icon.ico" }
 $lnk.Save()
