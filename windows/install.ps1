@@ -166,6 +166,11 @@ $browser = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
              "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
              "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
              "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+# silent printing must go to the Windows default printer (not "Save as PDF")
+foreach ($k in 'HKLM:\SOFTWARE\Policies\Google\Chrome','HKLM:\SOFTWARE\Policies\Microsoft\Edge') {
+  New-Item -Path $k -Force | Out-Null
+  New-ItemProperty -Path $k -Name 'PrintPreviewUseSystemDefaultPrinter' -Value 1 -PropertyType DWord -Force | Out-Null
+}
 $ws = New-Object -ComObject WScript.Shell
 $lnk = $ws.CreateShortcut("$env:PUBLIC\Desktop\24i POS.lnk")
 if ($browser) { $lnk.TargetPath = $browser; $lnk.Arguments = "--user-data-dir=`"$Root\browser`" --app=http://localhost:$AppPort --kiosk-printing" }
