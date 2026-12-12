@@ -234,6 +234,49 @@ export const saveVariant = orgAction("catalog.manage", variantSchema, async (inp
   });
 });
 
+/** Inline edit from the brand view: price / cost / one barcode. Never touches stock. */
+export const quickEditVariant = orgAction(
+  "catalog.manage",
+  z.object({ id: z.string(), price: money.optional(), cost: money.optional(), barcode: z.string().trim().max(64).optional() }),
+  async (input, user) => {
+    const orgId = user.organizationId;
+    const before = await db.productVariant.findFirstOrThrow({ where: { id: input.id, organizationId: orgId }, include: { barcodes: true } });
+    const data: { price?: string | null; cost?: string | null; priceIsDefault?: boolean } = {};
+    if (input.price !== undefined) { data.price = input.price; data.priceIsDefault = false; }
+    if (input.cost !== undefined && can(user.role, "catalog.costs")) data.cost = input.cost;
+    const code = input.barcode ?? "";
+    if (code && code.length < 3) throw new BusinessError("VALIDATION");
+    return db.$transaction(async (tx) => {
+      await tx.productVariant.update({ where: { id: before.id }, data });
+      for (const field of ["price", "cost"] as const) {
+        const newV = data[field];
+        if (newV === undefined) continue;
+        const oldV = before[field] === null ? null : D(before[field]!);
+        const changed = (oldV === null) !== (newV === null) || (oldV !== null && newV !== null && !oldV.eq(D(newV)));
+        if (changed) await tx.priceHistory.create({ data: { organizationId: orgId, variantId: before.id, field, oldValue: oldV?.toString() ?? null, newValue: newV, userId: user.id } });
+      }
+      if (input.barcode !== undefined) {
+        const current = before.barcodes[0]?.code ?? "";
+        if (code !== current) {
+          if (code) {
+            const existing = await tx.barcode.findUnique({ where: { organizationId_code: { organizationId: orgId, code } } });
+            if (existing && existing.variantId !== before.id) throw new BusinessError("DUPLICATE");
+            if (!existing) {
+              if (before.barcodes[0]) await tx.barcode.update({ where: { id: before.barcodes[0].id }, data: { code } });
+              else await tx.barcode.create({ data: { organizationId: orgId, variantId: before.id, code } });
+            }
+          } else if (before.barcodes[0]) {
+            await tx.barcode.delete({ where: { id: before.barcodes[0].id } });
+          }
+        }
+      }
+      await audit({ organizationId: orgId, userId: user.id, action: "variant.quick_edit", entity: "ProductVariant", entityId: before.id,
+        details: { price: data.price, cost: data.cost, barcode: input.barcode } }, tx);
+      return { id: before.id };
+    });
+  },
+);
+
 // ───────────── Store barcodes ─────────────
 /** Next free in-store EAN-13 (prefix 200), skipping any code already used in this store. */
 async function allocateStoreBarcode(tx: Tx, orgId: string): Promise<string> {

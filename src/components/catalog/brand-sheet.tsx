@@ -1,0 +1,236 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import { Search, ExternalLink, AlertTriangle, Download } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { useI18n } from "@/lib/i18n/client";
+import { quickEditVariant } from "@/server/actions/catalog";
+import { cn } from "@/lib/utils";
+
+export type SheetItem = {
+  id: string; productId: string; sku: string; name: string; label: string; category: string;
+  brandId: string | null; brand: string | null; unit: string;
+  barcode: string; price: string; cost: string; stock: string; isDefault: boolean;
+};
+
+type Field = "barcode" | "cost" | "price";
+type CellState = "saving" | "saved" | "error";
+const ALL = "__all";
+const NONE = "__none";
+const KEY = "24i.brandSheet.brand";
+const MONEY = /^\d+(\.\d{1,4})?$/;
+
+function fmtQty(s: string) {
+  const n = Number(s);
+  return Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : s;
+}
+
+export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; canCost: boolean; locale: string }) {
+  const { t, te } = useI18n();
+  const coll = useMemo(() => new Intl.Collator(locale === "ar" ? "ar" : "en"), [locale]);
+  const [rows, setRows] = useState(items);
+  const [brand, setBrand] = useState<string>(ALL);
+  const [q, setQ] = useState("");
+  const [missing, setMissing] = useState(false);
+  const [cells, setCells] = useState<Record<string, CellState>>({});
+  const tableRef = useRef<HTMLTableElement>(null);
+
+  useEffect(() => setRows(items), [items]);
+  useEffect(() => {
+    try { const b = localStorage.getItem(KEY); if (b) setBrand(b); } catch { /* storage unavailable */ }
+  }, []);
+  const pick = (b: string) => {
+    setBrand(b);
+    try { localStorage.setItem(KEY, b); } catch { /* storage unavailable */ }
+  };
+
+  // Brand chips: name, item count, how many still have no price
+  const brands = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; n: number; noPrice: number }>();
+    for (const r of rows) {
+      const id = r.brandId ?? NONE;
+      const e = m.get(id) ?? { id, name: r.brand ?? t("pos.noBrand"), n: 0, noPrice: 0 };
+      e.n++;
+      if (!r.price) e.noPrice++;
+      m.set(id, e);
+    }
+    return [...m.values()].sort((a, b) => (a.id === NONE ? 1 : 0) - (b.id === NONE ? 1 : 0) || coll.compare(a.name, b.name));
+  }, [rows, coll, t]);
+  const activeBrand = brand === ALL || brands.some((b) => b.id === brand) ? brand : ALL;
+
+  const visible = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return rows
+      .filter((r) => activeBrand === ALL || (r.brandId ?? NONE) === activeBrand)
+      .filter((r) => !missing || !r.price)
+      .filter((r) => !s || `${r.name} ${r.label} ${r.sku} ${r.barcode} ${r.brand ?? ""} ${r.category}`.toLowerCase().includes(s))
+      .sort((a, b) =>
+        (a.brand ? 0 : 1) - (b.brand ? 0 : 1) || coll.compare(a.brand ?? "", b.brand ?? "") ||
+        coll.compare(a.category, b.category) || coll.compare(a.name, b.name) || coll.compare(a.label, b.label));
+  }, [rows, activeBrand, missing, q, coll]);
+
+  const setVal = (id: string, f: Field, v: string, saved = false) =>
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [f]: v, ...(saved && f === "price" ? { isDefault: false } : {}) } : r)));
+
+  const save = async (r: SheetItem, f: Field, raw: string) => {
+    const v = raw.trim();
+    const orig = items.find((x) => x.id === r.id)?.[f] ?? "";
+    const key = `${r.id}:${f}`;
+    if (f !== "barcode" && v && !MONEY.test(v)) {
+      setCells((c) => ({ ...c, [key]: "error" }));
+      toast.error(t("cat.badNumber"));
+      return;
+    }
+    if (v === orig && cells[key] !== "error") return;
+    setCells((c) => ({ ...c, [key]: "saving" }));
+    const res = await quickEditVariant({ id: r.id, [f]: f === "barcode" ? v : v || null });
+    if (res.ok) {
+      items.forEach((x) => { if (x.id === r.id) x[f] = v; }); // new baseline for "changed?"
+      setVal(r.id, f, v, true);
+      setCells((c) => ({ ...c, [key]: "saved" }));
+    } else {
+      setCells((c) => ({ ...c, [key]: "error" }));
+      toast.error(te(res.error));
+    }
+  };
+
+  // Enter = next row, same column (like a spreadsheet)
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const col = e.currentTarget.dataset.col;
+    const all = Array.from(tableRef.current?.querySelectorAll<HTMLInputElement>(`input[data-col="${col}"]`) ?? []);
+    const i = all.indexOf(e.currentTarget);
+    const next = all[e.key === "ArrowUp" ? i - 1 : i + 1];
+    if (next) { next.focus(); next.select(); } else e.currentTarget.blur();
+  };
+
+  const cell = (r: SheetItem, f: Field, cls: string) => {
+    const st = cells[`${r.id}:${f}`];
+    return (
+      <input
+        data-col={f}
+        inputMode={f === "barcode" ? "numeric" : "decimal"}
+        dir="ltr"
+        value={r[f]}
+        onChange={(e) => { setVal(r.id, f, e.target.value); if (st) setCells((c) => { const n = { ...c }; delete n[`${r.id}:${f}`]; return n; }); }}
+        onBlur={(e) => save(r, f, e.target.value)}
+        onKeyDown={onKey}
+        onFocus={(e) => e.target.select()}
+        placeholder={f === "price" ? t("cat.noPrice") : "—"}
+        className={cn(
+          "num h-9 w-full rounded-md border bg-transparent px-2 text-sm outline-none transition focus:border-gold-500 focus:bg-ivory-50 focus:ring-2 focus:ring-gold-500/20",
+          st === "saved" ? "border-success/50 bg-success-soft" : st === "error" ? "border-danger bg-danger-soft" : st === "saving" ? "border-gold-300 opacity-70" : "border-transparent hover:border-ivory-300",
+          f === "price" && !r.price && !st && "border-warn/40 bg-warn-soft placeholder:text-warn",
+          cls,
+        )}
+      />
+    );
+  };
+
+  const chip = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition";
+  const on = "border-ink-900 bg-ink-900 text-white";
+  const off = "border-ivory-300 bg-ivory-50 hover:bg-ivory-200";
+  const totalNoPrice = rows.filter((r) => !r.price).length;
+  const exportHref = `/api/export/sheet?scope=all${activeBrand !== ALL ? `&brand=${encodeURIComponent(activeBrand)}` : ""}`;
+  let lastBrand: string | null | undefined;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => pick(ALL)} className={cn(chip, activeBrand === ALL ? on : off)}>
+          {t("pos.allBrands")} <span className="num text-xs opacity-70">{rows.length}</span>
+        </button>
+        {brands.map((b) => (
+          <button key={b.id} type="button" onClick={() => pick(b.id)} className={cn(chip, activeBrand === b.id ? on : off)}>
+            {b.name}
+            <span className="num text-xs opacity-70">{b.n}</span>
+            {b.noPrice > 0 && <span className="num rounded-full bg-warn px-1.5 text-[10px] font-semibold text-white" title={t("cat.noPrice")}>{b.noPrice}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative sm:w-80">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("cat.searchProducts")} className="ps-9" />
+        </div>
+        <button type="button" onClick={() => setMissing((m) => !m)} className={cn(chip, missing ? "border-warn bg-warn text-white" : "border-warn/40 bg-warn-soft text-warn")}>
+          <AlertTriangle className="size-3.5" />{t("cat.noPrice")} <span className="num text-xs">{totalNoPrice}</span>
+        </button>
+        <a href={exportHref} className={cn(chip, off, "sm:ms-auto")}><Download className="size-4" />{t("cat.exportThis")}</a>
+      </div>
+
+      <p className="text-xs text-muted">{t("cat.sheetTip")}</p>
+
+      <Card className="overflow-hidden p-0">
+        <div className="max-h-[70vh] overflow-auto">
+          <table ref={tableRef} className="w-full min-w-[760px] border-collapse text-sm">
+            <thead className="sticky top-0 z-10 bg-ivory-100 text-xs text-muted">
+              <tr className="[&>th]:border-b [&>th]:border-ivory-300 [&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
+                <th className="min-w-56">{t("cat.product")}</th>
+                <th className="w-24">SKU</th>
+                <th className="w-40">{t("cat.barcode")}</th>
+                <th className="w-20">{t("cat.unit")}</th>
+                {canCost && <th className="w-28">{t("cat.cost")}</th>}
+                <th className="w-28">{t("common.price")}</th>
+                {canCost && <th className="w-20">{t("cat.margin")}</th>}
+                <th className="w-24">{t("cat.stock")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.length === 0 && (
+                <tr><td colSpan={8} className="px-3 py-10 text-center text-muted">{q ? t("pos.notFound", { q }) : "—"}</td></tr>
+              )}
+              {visible.map((r) => {
+                const header = activeBrand === ALL && r.brandId !== lastBrand;
+                lastBrand = r.brandId;
+                const p = Number(r.price), c = Number(r.cost);
+                const margin = r.price && r.cost && p > 0 ? Math.round(((p - c) / p) * 100) : null;
+                return (
+                  <FragmentRow key={r.id} header={header ? (r.brand ?? t("pos.noBrand")) : null} cols={canCost ? 8 : 6}>
+                    <tr className="border-b border-ivory-200 hover:bg-ivory-50/60 [&>td]:px-2 [&>td]:py-1">
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-fg">{r.name}{r.label && <span className="text-muted"> · {r.label}</span>}</div>
+                            <div className="truncate text-xs text-muted">{activeBrand === ALL ? r.category : `${r.category}`}{r.isDefault && <span className="text-info"> · {t("cat.defaultPrice")}</span>}</div>
+                          </div>
+                          <Link prefetch={false} href={`/catalog/products/${r.productId}`} className="ms-auto shrink-0 text-ink-400 hover:text-gold-700" title={t("common.edit")}>
+                            <ExternalLink className="size-3.5" />
+                          </Link>
+                        </div>
+                      </td>
+                      <td className="num text-xs text-muted">{r.sku}</td>
+                      <td>{cell(r, "barcode", "")}</td>
+                      <td className="text-xs text-muted">{r.unit}</td>
+                      {canCost && <td>{cell(r, "cost", "")}</td>}
+                      <td>{cell(r, "price", "font-semibold")}</td>
+                      {canCost && <td className={cn("num text-xs", margin === null ? "text-muted" : margin < 10 ? "text-danger" : "text-success")}>{margin === null ? "—" : `${margin}%`}</td>}
+                      <td className="num text-muted">{fmtQty(r.stock)}</td>
+                    </tr>
+                  </FragmentRow>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function FragmentRow({ header, cols, children }: { header: string | null; cols: number; children: React.ReactNode }) {
+  return (
+    <>
+      {header && (
+        <tr className="bg-ivory-200/70">
+          <td colSpan={cols} className="px-3 py-1.5 text-sm font-semibold text-fg">{header}</td>
+        </tr>
+      )}
+      {children}
+    </>
+  );
+}

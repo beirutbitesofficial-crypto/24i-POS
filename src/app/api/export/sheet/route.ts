@@ -9,8 +9,11 @@ export async function GET(req: NextRequest) {
   try {
     const user = await requireOrgUser("catalog.manage");
     const scope = req.nextUrl.searchParams.get("scope") === "all" ? "all" : "missing";
-    const { buffer, rows } = await buildCatalogSheet(user.organizationId, scope, can(user.role, "catalog.costs"));
-    await audit({ organizationId: user.organizationId, userId: user.id, action: "export.sheet", details: { scope, rows } });
+    // ?brand=<id> limits to one brand; ?brand=__none to items without a brand
+    const b = req.nextUrl.searchParams.get("brand");
+    const brandId = b === null || b === "" ? undefined : b === "__none" ? null : b;
+    const { buffer, rows } = await buildCatalogSheet(user.organizationId, scope, can(user.role, "catalog.costs"), brandId);
+    await audit({ organizationId: user.organizationId, userId: user.id, action: "export.sheet", details: { scope, rows, brand: b ?? null } });
     const name = `24i-${scope === "all" ? "items" : "missing"}-${new Date().toISOString().slice(0, 10)}.xlsx`;
     return new NextResponse(new Uint8Array(buffer), {
       headers: {

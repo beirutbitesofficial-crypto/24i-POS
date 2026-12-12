@@ -56,10 +56,10 @@ async function pricing(orgId: string): Promise<Pricing> {
 
 // ───────────────────────────── Export ─────────────────────────────
 
-export async function buildCatalogSheet(orgId: string, scope: SheetScope, canCost: boolean): Promise<{ buffer: Buffer; rows: number }> {
+export async function buildCatalogSheet(orgId: string, scope: SheetScope, canCost: boolean, brandId?: string | null): Promise<{ buffer: Buffer; rows: number }> {
   const [vs, pr] = await Promise.all([
     db.productVariant.findMany({
-      where: { organizationId: orgId, active: true, product: { active: true } },
+      where: { organizationId: orgId, active: true, product: { active: true }, ...(brandId === undefined ? {} : { brandId }) },
       include: { product: { include: { category: true } }, brand: true, barcodes: true },
       orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { nameAr: "asc" } }, { sku: "asc" }],
     }),
