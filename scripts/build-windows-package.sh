@@ -14,7 +14,7 @@ cp -r public "$OUT/app/public"
 # nothing machine-specific or Linux-only in the package
 rm -f "$OUT/app/.env" "$OUT/app/.env."* "$OUT"/app/node_modules/.prisma/client/libquery_engine-*.so.node
 rm -rf "$OUT"/app/node_modules/@img/*linux*
-cp windows/INSTALL.cmd windows/UPDATE.cmd windows/*.ps1 windows/README-AR.html windows/icon.ico "$OUT/"
+cp windows/INSTALL.cmd windows/UPDATE.cmd windows/SYNC-FROM-ONLINE.cmd windows/*.ps1 windows/README-AR.html windows/icon.ico "$OUT/"
 echo "build $(git rev-parse --short HEAD) $(date -u +%F)" > "$OUT/VERSION.txt"
 (cd dist && zip -qr9 24i-POS-Windows.zip 24i-POS-Windows)
 ls -lh dist/24i-POS-Windows.zip
