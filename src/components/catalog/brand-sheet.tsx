@@ -2,18 +2,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Search, ExternalLink, AlertTriangle, Download } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Search, ExternalLink, AlertTriangle, Download, Pencil, Plus, EyeOff, Eye, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useI18n } from "@/lib/i18n/client";
-import { quickEditVariant } from "@/server/actions/catalog";
+import { quickEditVariant, sheetEditItem, sheetAddItem } from "@/server/actions/catalog";
 import { cn } from "@/lib/utils";
 
 export type SheetItem = {
   id: string; productId: string; sku: string; name: string; label: string; category: string;
   brandId: string | null; brand: string | null; unit: string;
   barcode: string; price: string; cost: string; stock: string; isDefault: boolean;
+  nameAr: string; labelAr: string; categoryId: string; unitId: string; active: boolean;
 };
+export type Opt = { id: string; name: string };
+export type SheetOptions = { brands: Opt[]; categories: Opt[]; units: Opt[] };
 
 type Field = "barcode" | "cost" | "price";
 type CellState = "saving" | "saved" | "error";
@@ -27,8 +31,12 @@ function fmtQty(s: string) {
   return Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : s;
 }
 
-export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; canCost: boolean; locale: string }) {
+export function BrandSheet({ items, canCost, locale, options }: { items: SheetItem[]; canCost: boolean; locale: string; options: SheetOptions }) {
   const { t, te } = useI18n();
+  const router = useRouter();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const coll = useMemo(() => new Intl.Collator(locale === "ar" ? "ar" : "en"), [locale]);
   const [rows, setRows] = useState(items);
   const [brand, setBrand] = useState<string>(ALL);
@@ -50,6 +58,7 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
   const brands = useMemo(() => {
     const m = new Map<string, { id: string; name: string; n: number; noPrice: number }>();
     for (const r of rows) {
+      if (r.active === hidden) continue;
       const id = r.brandId ?? NONE;
       const e = m.get(id) ?? { id, name: r.brand ?? t("pos.noBrand"), n: 0, noPrice: 0 };
       e.n++;
@@ -57,19 +66,20 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
       m.set(id, e);
     }
     return [...m.values()].sort((a, b) => (a.id === NONE ? 1 : 0) - (b.id === NONE ? 1 : 0) || coll.compare(a.name, b.name));
-  }, [rows, coll, t]);
+  }, [rows, coll, t, hidden]);
   const activeBrand = brand === ALL || brands.some((b) => b.id === brand) ? brand : ALL;
 
   const visible = useMemo(() => {
     const s = q.trim().toLowerCase();
     return rows
+      .filter((r) => r.active !== hidden)
       .filter((r) => activeBrand === ALL || (r.brandId ?? NONE) === activeBrand)
       .filter((r) => !missing || !r.price)
       .filter((r) => !s || `${r.name} ${r.label} ${r.sku} ${r.barcode} ${r.brand ?? ""} ${r.category}`.toLowerCase().includes(s))
       .sort((a, b) =>
         (a.brand ? 0 : 1) - (b.brand ? 0 : 1) || coll.compare(a.brand ?? "", b.brand ?? "") ||
         coll.compare(a.category, b.category) || coll.compare(a.name, b.name) || coll.compare(a.label, b.label));
-  }, [rows, activeBrand, missing, q, coll]);
+  }, [rows, activeBrand, missing, q, coll, hidden]);
 
   const setVal = (id: string, f: Field, v: string, saved = false) =>
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [f]: v, ...(saved && f === "price" ? { isDefault: false } : {}) } : r)));
@@ -133,7 +143,11 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
   const chip = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition";
   const on = "border-ink-900 bg-ink-900 text-white";
   const off = "border-ivory-300 bg-ivory-50 hover:bg-ivory-200";
-  const totalNoPrice = rows.filter((r) => !r.price).length;
+  const shown = rows.filter((r) => r.active !== hidden);
+  const totalNoPrice = shown.filter((r) => !r.price).length;
+  const hiddenCount = rows.filter((r) => !r.active).length;
+  const cols = canCost ? 8 : 6;
+  const done = () => { setEditing(null); setAdding(false); router.refresh(); };
   const exportHref = `/api/export/sheet?scope=all${activeBrand !== ALL ? `&brand=${encodeURIComponent(activeBrand)}` : ""}`;
   let lastBrand: string | null | undefined;
 
@@ -141,7 +155,7 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => pick(ALL)} className={cn(chip, activeBrand === ALL ? on : off)}>
-          {t("pos.allBrands")} <span className="num text-xs opacity-70">{rows.length}</span>
+          {t("pos.allBrands")} <span className="num text-xs opacity-70">{shown.length}</span>
         </button>
         {brands.map((b) => (
           <button key={b.id} type="button" onClick={() => pick(b.id)} className={cn(chip, activeBrand === b.id ? on : off)}>
@@ -160,10 +174,26 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
         <button type="button" onClick={() => setMissing((m) => !m)} className={cn(chip, missing ? "border-warn bg-warn text-white" : "border-warn/40 bg-warn-soft text-warn")}>
           <AlertTriangle className="size-3.5" />{t("cat.noPrice")} <span className="num text-xs">{totalNoPrice}</span>
         </button>
-        <a href={exportHref} className={cn(chip, off, "sm:ms-auto")}><Download className="size-4" />{t("cat.exportThis")}</a>
+        <button type="button" onClick={() => { setAdding((a) => !a); setEditing(null); }} className={cn(chip, "border-gold-500 bg-gold-500 text-white sm:ms-auto")}>
+          <Plus className="size-4" />{t("cat.addItem")}
+        </button>
+        <button type="button" onClick={() => { setHidden((h) => !h); setEditing(null); }} className={cn(chip, hidden ? on : off)}>
+          <EyeOff className="size-3.5" />{t("cat.hiddenItems")} <span className="num text-xs opacity-70">{hiddenCount}</span>
+        </button>
+        <a href={exportHref} className={cn(chip, off)}><Download className="size-4" />{t("cat.exportThis")}</a>
       </div>
 
-      <p className="text-xs text-muted">{t("cat.sheetTip")}</p>
+      <p className="text-xs text-muted">{t("cat.sheetTip")} {t("cat.sheetEditTip")}</p>
+
+      {adding && (
+        <Card className="p-3">
+          <ItemEditor
+            mode="add" options={options}
+            init={{ nameAr: "", labelAr: "", brandId: activeBrand !== ALL && activeBrand !== NONE ? activeBrand : null, categoryId: options.categories[0]?.id ?? "", unitId: options.units.find((u) => u.id === "un3")?.id ?? options.units[0]?.id ?? "" }}
+            onDone={done} onCancel={() => setAdding(false)}
+          />
+        </Card>
+      )}
 
       <Card className="overflow-hidden p-0">
         <div className="max-h-[70vh] overflow-auto">
@@ -182,7 +212,7 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
             </thead>
             <tbody>
               {visible.length === 0 && (
-                <tr><td colSpan={8} className="px-3 py-10 text-center text-muted">{q ? t("pos.notFound", { q }) : "—"}</td></tr>
+                <tr><td colSpan={cols} className="px-3 py-10 text-center text-muted">{q ? t("pos.notFound", { q }) : "—"}</td></tr>
               )}
               {visible.map((r) => {
                 const header = activeBrand === ALL && r.brandId !== lastBrand;
@@ -190,7 +220,7 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
                 const p = Number(r.price), c = Number(r.cost);
                 const margin = r.price && r.cost && p > 0 ? Math.round(((p - c) / p) * 100) : null;
                 return (
-                  <FragmentRow key={r.id} header={header ? (r.brand ?? t("pos.noBrand")) : null} cols={canCost ? 8 : 6}>
+                  <FragmentRow key={r.id} header={header ? (r.brand ?? t("pos.noBrand")) : null} cols={cols}>
                     <tr className="border-b border-ivory-200 hover:bg-ivory-50/60 [&>td]:px-2 [&>td]:py-1">
                       <td>
                         <div className="flex items-center gap-2">
@@ -198,9 +228,11 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
                             <div className="truncate font-medium text-fg">{r.name}{r.label && <span className="text-muted"> · {r.label}</span>}</div>
                             <div className="truncate text-xs text-muted">{activeBrand === ALL ? r.category : `${r.category}`}{r.isDefault && <span className="text-info"> · {t("cat.defaultPrice")}</span>}</div>
                           </div>
-                          <Link prefetch={false} href={`/catalog/products/${r.productId}`} className="ms-auto shrink-0 text-ink-400 hover:text-gold-700" title={t("common.edit")}>
-                            <ExternalLink className="size-3.5" />
-                          </Link>
+                          <button type="button" onClick={() => { setEditing(editing === r.id ? null : r.id); setAdding(false); }}
+                            className={cn("ms-auto inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs transition", editing === r.id ? "border-gold-500 bg-gold-500 text-white" : "border-ivory-300 text-ink-500 hover:border-gold-500 hover:text-gold-700")}
+                            title={t("common.edit")}>
+                            <Pencil className="size-3.5" />{t("common.edit")}
+                          </button>
                         </div>
                       </td>
                       <td className="num text-xs text-muted">{r.sku}</td>
@@ -211,6 +243,15 @@ export function BrandSheet({ items, canCost, locale }: { items: SheetItem[]; can
                       {canCost && <td className={cn("num text-xs", margin === null ? "text-muted" : margin < 10 ? "text-danger" : "text-success")}>{margin === null ? "—" : `${margin}%`}</td>}
                       <td className="num text-muted">{fmtQty(r.stock)}</td>
                     </tr>
+                    {editing === r.id && (
+                      <tr className="border-b border-gold-300 bg-gold-50/40">
+                        <td colSpan={cols} className="px-3 py-3">
+                          <ItemEditor mode="edit" options={options} item={r}
+                            init={{ nameAr: r.nameAr, labelAr: r.labelAr, brandId: r.brandId, categoryId: r.categoryId, unitId: r.unitId }}
+                            onDone={done} onCancel={() => setEditing(null)} />
+                        </td>
+                      </tr>
+                    )}
                   </FragmentRow>
                 );
               })}
@@ -232,5 +273,90 @@ function FragmentRow({ header, cols, children }: { header: string | null; cols: 
       )}
       {children}
     </>
+  );
+}
+
+type EditorInit = { nameAr: string; labelAr: string; brandId: string | null; categoryId: string; unitId: string };
+
+/** One small form for everything about an item (name, size, brand, category, unit, hide/restore). */
+function ItemEditor({ mode, options, init, item, onDone, onCancel }: {
+  mode: "add" | "edit"; options: SheetOptions; init: EditorInit; item?: SheetItem; onDone: () => void; onCancel: () => void;
+}) {
+  const { t, te } = useI18n();
+  const [f, setF] = useState(init);
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof EditorInit>(k: K, v: EditorInit[K]) => setF((x) => ({ ...x, [k]: v }));
+  const field = "h-9 w-full rounded-md border border-ivory-300 bg-ivory-50 px-2 text-sm outline-none focus:border-gold-500 focus:ring-2 focus:ring-gold-500/20";
+  const lbl = "mb-1 block text-xs text-muted";
+
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!f.nameAr.trim()) { toast.error(t("cat.nameRequired")); return; }
+    setBusy(true);
+    const res = mode === "add"
+      ? await sheetAddItem({ name: f.nameAr.trim(), label: f.labelAr.trim(), brandId: f.brandId, categoryId: f.categoryId, unitId: f.unitId })
+      : await sheetEditItem({
+          id: item!.id,
+          ...(f.nameAr.trim() !== init.nameAr ? { name: f.nameAr.trim() } : {}),
+          ...(f.labelAr.trim() !== init.labelAr ? { label: f.labelAr.trim() } : {}),
+          ...(f.brandId !== init.brandId ? { brandId: f.brandId } : {}),
+          ...(f.categoryId !== init.categoryId ? { categoryId: f.categoryId } : {}),
+          ...(f.unitId !== init.unitId ? { unitId: f.unitId } : {}),
+        });
+    setBusy(false);
+    if (!res.ok) { toast.error(te(res.error)); return; }
+    toast.success(t("common.saved"));
+    onDone();
+  };
+
+  const toggleActive = async () => {
+    if (!item) return;
+    setBusy(true);
+    const res = await sheetEditItem({ id: item.id, active: !item.active });
+    setBusy(false);
+    if (!res.ok) { toast.error(te(res.error)); return; }
+    toast.success(item.active ? t("cat.itemHidden") : t("cat.itemRestored"));
+    onDone();
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      {mode === "add" && <div className="text-sm font-semibold">{t("cat.addItem")}</div>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <label className="lg:col-span-2"><span className={lbl}>{t("cat.itemName")}</span>
+          <input autoFocus className={field} value={f.nameAr} onChange={(e) => set("nameAr", e.target.value)} placeholder={t("cat.itemNameHint")} /></label>
+        <label><span className={lbl}>{t("cat.itemSize")}</span>
+          <input className={field} value={f.labelAr} onChange={(e) => set("labelAr", e.target.value)} placeholder={t("cat.itemSizeHint")} /></label>
+        <label><span className={lbl}>{t("cat.brand")}</span>
+          <select className={field} value={f.brandId ?? ""} onChange={(e) => set("brandId", e.target.value || null)}>
+            <option value="">{t("pos.noBrand")}</option>
+            {options.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select></label>
+        <label><span className={lbl}>{t("cat.category")}</span>
+          <select className={field} value={f.categoryId} onChange={(e) => set("categoryId", e.target.value)}>
+            {options.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select></label>
+        <label><span className={lbl}>{t("cat.unit")}</span>
+          <select className={field} value={f.unitId} onChange={(e) => set("unitId", e.target.value)}>
+            {options.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select></label>
+      </div>
+      {mode === "add" && <p className="text-xs text-muted">{t("cat.addItemTip")}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" disabled={busy} className="h-9 rounded-md bg-ink-900 px-4 text-sm font-medium text-white disabled:opacity-50">{t("common.save")}</button>
+        <button type="button" onClick={onCancel} className="inline-flex h-9 items-center gap-1 rounded-md border border-ivory-300 px-3 text-sm"><X className="size-4" />{t("common.cancel")}</button>
+        {item && (
+          <button type="button" disabled={busy} onClick={toggleActive}
+            className={cn("inline-flex h-9 items-center gap-1 rounded-md border px-3 text-sm disabled:opacity-50", item.active ? "border-danger/40 text-danger" : "border-success/50 text-success")}>
+            {item.active ? <><EyeOff className="size-4" />{t("cat.hideItem")}</> : <><Eye className="size-4" />{t("cat.restoreItem")}</>}
+          </button>
+        )}
+        {item && (
+          <Link prefetch={false} href={`/catalog/products/${item.productId}`} className="ms-auto inline-flex items-center gap-1 text-xs text-muted hover:text-gold-700">
+            <ExternalLink className="size-3.5" />{t("cat.moreSettings")}
+          </Link>
+        )}
+      </div>
+    </form>
   );
 }

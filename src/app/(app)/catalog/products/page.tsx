@@ -7,9 +7,8 @@ import { getI18n } from "@/lib/i18n/server";
 import { ln } from "@/lib/i18n";
 import { PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { NewProductButton } from "@/components/catalog/product-form";
 import { ImportCsvButton } from "@/components/catalog/import-csv";
-import { BrandSheet, type SheetItem } from "@/components/catalog/brand-sheet";
+import { BrandSheet, type SheetItem, type SheetOptions } from "@/components/catalog/brand-sheet";
 import { ProductsListView } from "./list-view";
 
 export const metadata = { title: "Products" };
@@ -24,10 +23,12 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const user = await requirePageOrgUser("catalog.manage");
   const { t, locale } = await getI18n();
   const canCost = can(user.role, "catalog.costs");
-  const [categories, variants] = await Promise.all([
+  const [categories, brands, units, variants] = await Promise.all([
     db.category.findMany({ where: { organizationId: user.organizationId }, orderBy: { sortOrder: "asc" } }),
+    db.brand.findMany({ where: { organizationId: user.organizationId, active: true } }),
+    db.unit.findMany({ where: { organizationId: user.organizationId, active: true } }),
     db.productVariant.findMany({
-      where: { organizationId: user.organizationId, active: true, product: { active: true } },
+      where: { organizationId: user.organizationId },
       include: { product: { include: { category: true } }, brand: true, unit: true, barcodes: { orderBy: { createdAt: "asc" }, take: 1 } },
     }),
   ]);
@@ -47,7 +48,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     cost: canCost && v.cost !== null ? v.cost.toString() : "",
     stock: v.stockQty.toString(),
     isDefault: v.priceIsDefault,
+    nameAr: v.product.nameAr,
+    labelAr: v.labelAr ?? "",
+    categoryId: v.product.categoryId,
+    unitId: v.unitId,
+    active: v.active && v.product.active,
   }));
+  const coll = new Intl.Collator(locale === "ar" ? "ar" : "en");
+  const opt = (xs: { id: string; nameAr: string; nameEn: string }[]) =>
+    xs.map((x) => ({ id: x.id, name: ln(locale, x) })).sort((a, b) => coll.compare(a.name, b.name));
+  const options: SheetOptions = { brands: opt(brands), categories: categories.filter((c) => c.active).map((c) => ({ id: c.id, name: ln(locale, c) })), units: opt(units) };
 
   return (
     <>
@@ -59,11 +69,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
             <Button asChild variant="outline"><Link prefetch={false} href="/catalog/products?view=list"><List className="size-4" />{t("cat.listView")}</Link></Button>
             <Button asChild variant="outline"><a href="/api/export/sheet?scope=all"><Download className="size-4" />Excel</a></Button>
             <ImportCsvButton />
-            <NewProductButton categories={categories.map((c) => ({ id: c.id, name: ln(locale, c) }))} />
           </>
         }
       />
-      <BrandSheet items={items} canCost={canCost} locale={locale} />
+      <BrandSheet items={items} canCost={canCost} locale={locale} options={options} />
     </>
   );
 }

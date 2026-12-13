@@ -277,6 +277,106 @@ export const quickEditVariant = orgAction(
   },
 );
 
+// ───────────── Brand sheet: edit / add an item from its row ─────────────
+/** Product for (name, category): reuse an existing one with the same name, else create it. */
+async function productFor(tx: Tx, orgId: string, nameAr: string, categoryId: string) {
+  const found = await tx.product.findFirst({ where: { organizationId: orgId, nameAr, categoryId } });
+  if (found) {
+    if (!found.active) await tx.product.update({ where: { id: found.id }, data: { active: true } });
+    return found.id;
+  }
+  return (await tx.product.create({ data: { organizationId: orgId, nameAr, nameEn: nameAr, categoryId } })).id;
+}
+
+async function linkBrand(tx: Tx, orgId: string, productId: string, brandId: string | null) {
+  if (!brandId) return;
+  await tx.productBrand.upsert({ where: { productId_brandId: { productId, brandId } }, update: {}, create: { organizationId: orgId, productId, brandId } });
+}
+
+async function unitMode(tx: Tx, orgId: string, unitId: string) {
+  const unit = await tx.unit.findFirstOrThrow({ where: { id: unitId, organizationId: orgId } });
+  return unit.kind === "WEIGHT" ? ({ sellMode: "WEIGHT", packaging: "LOOSE" } as const) : ({ sellMode: "UNIT", packaging: "PACKED" } as const);
+}
+
+/**
+ * Everything about one item, edited from its own row: name, size/label, brand, category, unit, hidden.
+ * A name or category change only touches THIS item: when other items share the product,
+ * the item moves to a product with the new name instead of renaming the others.
+ */
+export const sheetEditItem = orgAction(
+  "catalog.manage",
+  z.object({
+    id: z.string(),
+    name: name.optional(),
+    label: z.string().trim().max(80).optional(),
+    brandId: z.string().nullable().optional(),
+    categoryId: z.string().optional(),
+    unitId: z.string().optional(),
+    active: z.boolean().optional(),
+  }),
+  async (input, user) => {
+    const orgId = user.organizationId;
+    return db.$transaction(async (tx) => {
+      const v = await tx.productVariant.findFirstOrThrow({ where: { id: input.id, organizationId: orgId }, include: { product: true } });
+      const data: Record<string, unknown> = {};
+      let productId = v.productId;
+      const newName = input.name ?? v.product.nameAr;
+      const newCat = input.categoryId ?? v.product.categoryId;
+      if (newName !== v.product.nameAr || newCat !== v.product.categoryId) {
+        await tx.category.findFirstOrThrow({ where: { id: newCat, organizationId: orgId } });
+        const others = await tx.productVariant.count({ where: { productId: v.productId, id: { not: v.id } } });
+        const clash = await tx.product.findFirst({ where: { organizationId: orgId, nameAr: newName, categoryId: newCat, id: { not: v.productId } } });
+        if (others === 0 && !clash) {
+          await tx.product.update({ where: { id: v.productId }, data: { nameAr: newName, nameEn: newName, categoryId: newCat } });
+        } else {
+          productId = await productFor(tx, orgId, newName, newCat);
+          data.productId = productId;
+        }
+      }
+      if (input.label !== undefined) { data.labelAr = input.label || null; data.labelEn = null; }
+      let brandId = v.brandId;
+      if (input.brandId !== undefined) {
+        if (input.brandId) await tx.brand.findFirstOrThrow({ where: { id: input.brandId, organizationId: orgId } });
+        brandId = input.brandId;
+        data.brandId = brandId;
+      }
+      if (input.unitId !== undefined) Object.assign(data, { unitId: input.unitId }, await unitMode(tx, orgId, input.unitId));
+      if (input.active !== undefined) {
+        data.active = input.active;
+        if (input.active) await tx.product.update({ where: { id: productId }, data: { active: true } });
+      }
+      await linkBrand(tx, orgId, productId, brandId);
+      await tx.productVariant.update({ where: { id: v.id }, data });
+      await audit({ organizationId: orgId, userId: user.id, action: "variant.sheet_edit", entity: "ProductVariant", entityId: v.id,
+        details: { ...input, id: undefined } }, tx);
+      return { id: v.id, productId };
+    });
+  },
+);
+
+/** Add a new item straight from the brand sheet (no stock: stock comes from receiving or a count). */
+export const sheetAddItem = orgAction(
+  "catalog.manage",
+  z.object({ name, label: z.string().trim().max(80).optional(), brandId: z.string().nullable(), categoryId: z.string(), unitId: z.string() }),
+  async (input, user) => {
+    const orgId = user.organizationId;
+    return db.$transaction(async (tx) => {
+      await tx.category.findFirstOrThrow({ where: { id: input.categoryId, organizationId: orgId } });
+      if (input.brandId) await tx.brand.findFirstOrThrow({ where: { id: input.brandId, organizationId: orgId } });
+      const productId = await productFor(tx, orgId, input.name, input.categoryId);
+      await linkBrand(tx, orgId, productId, input.brandId);
+      const v = await tx.productVariant.create({
+        data: {
+          organizationId: orgId, productId, brandId: input.brandId, labelAr: input.label || null, unitId: input.unitId,
+          ...(await unitMode(tx, orgId, input.unitId)), sku: await nextSku(tx, orgId),
+        },
+      });
+      await audit({ organizationId: orgId, userId: user.id, action: "variant.create", entity: "ProductVariant", entityId: v.id, details: { from: "sheet" } }, tx);
+      return { id: v.id };
+    });
+  },
+);
+
 // ───────────── Store barcodes ─────────────
 /** Next free in-store EAN-13 (prefix 200), skipping any code already used in this store. */
 async function allocateStoreBarcode(tx: Tx, orgId: string): Promise<string> {
