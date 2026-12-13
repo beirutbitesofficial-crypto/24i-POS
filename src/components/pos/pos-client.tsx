@@ -47,7 +47,6 @@ export function PosClient({
   const storageKey = `pos24i.cart.${shift.id}`;
 
   const [cart, setCart] = useState<Cart>(emptyCart);
-  const [cat, setCat] = useState<string | null>(null);
   const [brand, setBrand] = useState<string | null>(null); // brand id, NO_BRAND, or null = all
   const [query, setQuery] = useState("");
   const [picker, setPicker] = useState<PosProduct | null>(null);
@@ -82,12 +81,10 @@ export function PosClient({
     return m;
   }, [products]);
 
-  // Brands present in the chosen category (second row of chips)
-  const catBrands = useMemo(() => {
-    if (!cat) return [];
+  // The cashier filters by brand (no categories): one row of brand chips
+  const brands = useMemo(() => {
     const m = new Map<string, { id: string; name: string; count: number }>();
     for (const p of products) {
-      if (p.categoryId !== cat) continue;
       for (const v of p.variants) {
         const id = v.brandId ?? NO_BRAND;
         const e = m.get(id) ?? { id, name: v.brandName ?? t("pos.noBrand"), count: 0 };
@@ -95,20 +92,19 @@ export function PosClient({
         m.set(id, e);
       }
     }
-    const list = [...m.values()].sort((a, b) => (a.id === NO_BRAND ? 1 : 0) - (b.id === NO_BRAND ? 1 : 0) || a.name.localeCompare(b.name, locale));
-    return list.length > 1 ? list : [];
-  }, [products, cat, t, locale]);
-  const activeBrand = brand && catBrands.some((b) => b.id === brand) ? brand : null;
+    return [...m.values()].sort((a, b) => (a.id === NO_BRAND ? 1 : 0) - (b.id === NO_BRAND ? 1 : 0) || a.name.localeCompare(b.name, locale));
+  }, [products, t, locale]);
+  const activeBrand = brand && brands.some((b) => b.id === brand) ? brand : null;
 
   const visible = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const inCat = products.filter((p) => (!cat || p.categoryId === cat) && tokens.every((tk) => p.search.includes(tk)));
-    if (!activeBrand) return inCat;
+    const found = products.filter((p) => tokens.every((tk) => p.search.includes(tk)));
+    if (!activeBrand) return found;
     // Show only this brand's variants, so tapping a product picks within the brand
-    return inCat
+    return found
       .map((p) => ({ ...p, variants: p.variants.filter((v) => (v.brandId ?? NO_BRAND) === activeBrand) }))
       .filter((p) => p.variants.length > 0);
-  }, [products, cat, query, activeBrand]);
+  }, [products, query, activeBrand]);
 
   const priced = useMemo(() => {
     const lines = cart.lines.map((l) => {
@@ -340,32 +336,21 @@ export function PosClient({
         {/* Catalog */}
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-ivory-300 bg-ivory-50 px-3 py-2.5 scrollbar-thin sm:px-4">
-            {[{ id: null as string | null, name: t("pos.allCategories"), color: null as string | null }, ...categories].map((c) => (
-              <button key={c.id ?? "all"} onClick={() => { setCat(c.id); setBrand(null); }}
-                className={cn("flex h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-medium transition",
-                  cat === c.id ? "border-gold-500 bg-gold-500 text-white shadow-[var(--shadow-brand)]" : "border-ivory-300 bg-ivory-50 text-fg hover:bg-ivory-200")}>
-                {c.color && <span className="size-2.5 rounded-full" style={{ background: c.color }} />}{c.name}
+            {[{ id: null as string | null, name: t("pos.allBrands"), count: 0 }, ...brands].map((b) => (
+              <button key={b.id ?? "all"} onClick={() => setBrand(b.id)}
+                className={cn("flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-4 text-sm font-medium transition",
+                  activeBrand === b.id ? "border-gold-500 bg-gold-500 text-white shadow-[var(--shadow-brand)]" : "border-ivory-300 bg-ivory-50 text-fg hover:bg-ivory-200")}>
+                {b.name}{b.id && <span className={cn("num text-xs", activeBrand === b.id ? "text-white/80" : "text-muted")}>{b.count}</span>}
               </button>
             ))}
           </div>
-          {catBrands.length > 0 && (
-            <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-ivory-300 bg-ivory-100 px-3 py-2 scrollbar-thin sm:px-4">
-              {[{ id: null as string | null, name: t("pos.allBrands"), count: 0 }, ...catBrands].map((b) => (
-                <button key={b.id ?? "all"} onClick={() => setBrand(b.id)}
-                  className={cn("flex h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3.5 text-sm font-medium transition",
-                    activeBrand === b.id ? "border-ink-700 bg-ink-800 text-white" : "border-ivory-300 bg-ivory-50 text-fg hover:bg-ivory-200")}>
-                  {b.name}{b.id && <span className={cn("num text-xs", activeBrand === b.id ? "text-gold-300" : "text-muted")}>{b.count}</span>}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="min-h-0 flex-1 overflow-y-auto p-3 scrollbar-thin sm:p-4">
             {visible.length === 0 ? (
               <div className="grid h-full place-items-center text-center text-muted">
                 <div><Search className="mx-auto mb-3 size-10 text-ivory-400" />{query ? t("pos.notFound", { q: query }) : t("common.none")}</div>
               </div>
             ) : (
-              <div key={(cat ?? "all") + (activeBrand ?? "")} className="stagger grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+              <div key={activeBrand ?? "all"} className="stagger grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                 {visible.map((p) => {
                   const price = priceLabel(p);
                   const anySellable = p.variants.some(sellable);
