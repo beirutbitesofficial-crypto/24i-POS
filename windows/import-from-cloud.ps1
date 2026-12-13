@@ -5,7 +5,7 @@ param([string]$Root = 'C:\24iPOS', [switch]$FromInstall, [string]$Url = '')
 
 $ErrorActionPreference = 'Stop'
 $pgBin = "$Root\pgsql\bin"; $PgPort = 5433
-$posPw = Get-Content "$Root\config\db-pos.txt" -Raw
+$posPw = (Get-Content "$Root\config\db-pos.txt" -Raw).Trim()
 
 if ($Url) { $conn = $Url }
 else {
@@ -36,16 +36,17 @@ if ($task) { Stop-ScheduledTask -TaskName '24iPOS-App' -ErrorAction SilentlyCont
 Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Root\node\*" } | Stop-Process -Force
 
 $env:PGPASSWORD = $posPw
-$psql = @("-h", "127.0.0.1", "-p", "$PgPort", "-U", "pos", "-d", "pos24i")
+$psql = @("-w", "-h", "127.0.0.1", "-p", "$PgPort", "-U", "pos", "-d", "pos24i")
 $exists = & "$pgBin\psql.exe" @psql -tAc "select 1 from information_schema.schemata where schema_name='pos'"
 if ("$exists".Trim() -eq '1') {
   Write-Host "  backing up the PC's current data first..."
   & "$Root\backup.ps1" -Root $Root -Tag 'before-import'
+  $env:PGPASSWORD = $posPw   # backup.ps1 clears it when it finishes
   & "$pgBin\psql.exe" @psql -q -v ON_ERROR_STOP=1 -c "set client_min_messages=warning; drop schema pos cascade" | Out-Null
 }
 Write-Host "  loading the data into this PC..."
 & "$pgBin\psql.exe" @psql -v ON_ERROR_STOP=1 -q -f $dump | Out-Null
-if ($LASTEXITCODE -ne 0) { Remove-Item Env:\PGPASSWORD; throw "Loading the data failed. Nothing was changed online." }
+if ($LASTEXITCODE -ne 0) { Remove-Item Env:\PGPASSWORD; if ($task) { Start-ScheduledTask -TaskName '24iPOS-App' }; throw "Loading the data failed. Nothing was changed online. Restore the backup from C:\24iPOS\backups if the app is empty." }
 $n = & "$pgBin\psql.exe" @psql -tAc 'select count(*) from pos.\"ProductVariant\" where active'
 Remove-Item Env:\PGPASSWORD
 Remove-Item $dump
