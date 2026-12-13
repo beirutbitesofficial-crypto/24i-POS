@@ -102,6 +102,14 @@ export function LabelsPicker({ rows, brands, initialBrand }: { rows: LabelRow[];
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-fg">{r.name}</div>
                 <div className="truncate text-xs text-muted">{[r.sub, r.price ? `${formatUsd(r.price)}${r.perKg ? `/${r.unit}` : ""}` : null].filter(Boolean).join(" · ")}</div>
+                <div className="mt-1 sm:hidden">
+                  {r.barcode ? (
+                    <div className="inline-block w-40 rounded-md bg-white px-1 pt-1" dir="ltr">
+                      <BarcodeSvg code={r.barcode} className="h-6 w-full" />
+                      <div className="num text-center text-[10px] tracking-widest text-black">{r.barcode}</div>
+                    </div>
+                  ) : <span className="text-xs text-warn">{t("bc.noBarcode")}</span>}
+                </div>
               </div>
               <div className="hidden w-44 shrink-0 sm:block">
                 {r.barcode ? (
