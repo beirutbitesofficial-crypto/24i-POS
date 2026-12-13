@@ -236,7 +236,7 @@ export const ar: Record<keyof typeof en, string> = {
   "cat.exportThis": "نزّل Excel",
   "cat.addItem": "صنف جديد",
   "cat.hiddenItems": "المخفيين",
-  "cat.sheetEditTip": "لتغيّر الاسم أو الحجم أو البراند أو القسم أو الوحدة، أو لتخبّي صنف: اكبس «تعديل» عالسطر.",
+  "cat.sheetEditTip": "لتغيّر الاسم أو الحجم أو البراند أو الوحدة، أو لتخبّي صنف: اكبس «تعديل» عالسطر.",
   "cat.nameRequired": "اكتب اسم الصنف",
   "cat.itemName": "اسم الصنف",
   "cat.itemNameHint": "مثلاً: لبنة",

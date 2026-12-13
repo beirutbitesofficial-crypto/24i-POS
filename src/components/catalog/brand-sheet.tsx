@@ -147,6 +147,12 @@ export function BrandSheet({ items, canCost, locale, options }: { items: SheetIt
   const totalNoPrice = shown.filter((r) => !r.price).length;
   const hiddenCount = rows.filter((r) => !r.active).length;
   const cols = canCost ? 8 : 6;
+  // No categories in this screen: a new item takes the category most used by its brand
+  const catFor = (b: string) => {
+    const n = new Map<string, number>();
+    for (const r of rows) if (b === ALL || (r.brandId ?? NONE) === b) n.set(r.categoryId, (n.get(r.categoryId) ?? 0) + 1);
+    return [...n.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? options.categories[0]?.id ?? "";
+  };
   const done = () => { setEditing(null); setAdding(false); router.refresh(); };
   const exportHref = `/api/export/sheet?scope=all${activeBrand !== ALL ? `&brand=${encodeURIComponent(activeBrand)}` : ""}`;
   let lastBrand: string | null | undefined;
@@ -189,8 +195,8 @@ export function BrandSheet({ items, canCost, locale, options }: { items: SheetIt
         <Card className="p-3">
           <ItemEditor
             mode="add" options={options}
-            init={{ nameAr: "", labelAr: "", brandId: activeBrand !== ALL && activeBrand !== NONE ? activeBrand : null, categoryId: options.categories[0]?.id ?? "", unitId: options.units.find((u) => u.id === "un3")?.id ?? options.units[0]?.id ?? "" }}
-            onDone={done} onCancel={() => setAdding(false)}
+            init={{ nameAr: "", labelAr: "", brandId: activeBrand !== ALL && activeBrand !== NONE ? activeBrand : null, categoryId: catFor(activeBrand), unitId: options.units.find((u) => u.id === "un3")?.id ?? options.units[0]?.id ?? "" }}
+            onDone={done} onCancel={() => setAdding(false)} catFor={catFor}
           />
         </Card>
       )}
@@ -226,7 +232,7 @@ export function BrandSheet({ items, canCost, locale, options }: { items: SheetIt
                         <div className="flex items-center gap-2">
                           <div className="min-w-0">
                             <div className="truncate font-medium text-fg">{r.name}{r.label && <span className="text-muted"> · {r.label}</span>}</div>
-                            <div className="truncate text-xs text-muted">{activeBrand === ALL ? r.category : `${r.category}`}{r.isDefault && <span className="text-info"> · {t("cat.defaultPrice")}</span>}</div>
+                            {r.isDefault && <div className="truncate text-xs text-info">{t("cat.defaultPrice")}</div>}
                           </div>
                           <button type="button" onClick={() => { setEditing(editing === r.id ? null : r.id); setAdding(false); }}
                             className={cn("ms-auto inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs transition", editing === r.id ? "border-gold-500 bg-gold-500 text-white" : "border-ivory-300 text-ink-500 hover:border-gold-500 hover:text-gold-700")}
@@ -279,8 +285,8 @@ function FragmentRow({ header, cols, children }: { header: string | null; cols: 
 type EditorInit = { nameAr: string; labelAr: string; brandId: string | null; categoryId: string; unitId: string };
 
 /** One small form for everything about an item (name, size, brand, category, unit, hide/restore). */
-function ItemEditor({ mode, options, init, item, onDone, onCancel }: {
-  mode: "add" | "edit"; options: SheetOptions; init: EditorInit; item?: SheetItem; onDone: () => void; onCancel: () => void;
+function ItemEditor({ mode, options, init, item, onDone, onCancel, catFor }: {
+  mode: "add" | "edit"; options: SheetOptions; init: EditorInit; item?: SheetItem; onDone: () => void; onCancel: () => void; catFor?: (brand: string) => string;
 }) {
   const { t, te } = useI18n();
   const [f, setF] = useState(init);
@@ -300,7 +306,6 @@ function ItemEditor({ mode, options, init, item, onDone, onCancel }: {
           ...(f.nameAr.trim() !== init.nameAr ? { name: f.nameAr.trim() } : {}),
           ...(f.labelAr.trim() !== init.labelAr ? { label: f.labelAr.trim() } : {}),
           ...(f.brandId !== init.brandId ? { brandId: f.brandId } : {}),
-          ...(f.categoryId !== init.categoryId ? { categoryId: f.categoryId } : {}),
           ...(f.unitId !== init.unitId ? { unitId: f.unitId } : {}),
         });
     setBusy(false);
@@ -322,19 +327,15 @@ function ItemEditor({ mode, options, init, item, onDone, onCancel }: {
   return (
     <form onSubmit={submit} className="space-y-3">
       {mode === "add" && <div className="text-sm font-semibold">{t("cat.addItem")}</div>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="lg:col-span-2"><span className={lbl}>{t("cat.itemName")}</span>
           <input autoFocus className={field} value={f.nameAr} onChange={(e) => set("nameAr", e.target.value)} placeholder={t("cat.itemNameHint")} /></label>
         <label><span className={lbl}>{t("cat.itemSize")}</span>
           <input className={field} value={f.labelAr} onChange={(e) => set("labelAr", e.target.value)} placeholder={t("cat.itemSizeHint")} /></label>
         <label><span className={lbl}>{t("cat.brand")}</span>
-          <select className={field} value={f.brandId ?? ""} onChange={(e) => set("brandId", e.target.value || null)}>
+          <select className={field} value={f.brandId ?? ""} onChange={(e) => { set("brandId", e.target.value || null); if (mode === "add" && catFor) set("categoryId", catFor(e.target.value || NONE)); }}>
             <option value="">{t("pos.noBrand")}</option>
             {options.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select></label>
-        <label><span className={lbl}>{t("cat.category")}</span>
-          <select className={field} value={f.categoryId} onChange={(e) => set("categoryId", e.target.value)}>
-            {options.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></label>
         <label><span className={lbl}>{t("cat.unit")}</span>
           <select className={field} value={f.unitId} onChange={(e) => set("unitId", e.target.value)}>

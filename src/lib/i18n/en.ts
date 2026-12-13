@@ -241,7 +241,7 @@ export const en = {
   "cat.exportThis": "Download Excel",
   "cat.addItem": "New item",
   "cat.hiddenItems": "Hidden",
-  "cat.sheetEditTip": "To change the name, size, brand, category or unit, or to hide an item, press “Edit” on its row.",
+  "cat.sheetEditTip": "To change the name, size, brand or unit, or to hide an item, press “Edit” on its row.",
   "cat.nameRequired": "Enter the item name",
   "cat.itemName": "Item name",
   "cat.itemNameHint": "e.g. Labneh",
