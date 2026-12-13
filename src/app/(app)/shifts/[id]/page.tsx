@@ -9,7 +9,7 @@ import { D, formatLbp, formatUsd } from "@/lib/money";
 import { shiftReport } from "@/server/services/shift-report";
 import { getSettings } from "@/server/context";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui/card";
-import { PrintButton } from "@/components/ui/print-button";
+import { PrintZReport } from "@/components/shifts/print-z-report";
 import { cn } from "@/lib/utils";
 
 export default async function ShiftPage({ params }: { params: Promise<{ id: string }> }) {
@@ -42,7 +42,7 @@ export default async function ShiftPage({ params }: { params: Promise<{ id: stri
     <>
       <Link prefetch={false} href="/shifts" className="no-print mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-fg"><ArrowLeft className="size-4 rtl:rotate-180" />{t("shift.title")}</Link>
       <PageHeader eyebrow={s.storeName} title={<>{t("shift.zReport")} <span className="num">#{shift.number}</span></>}
-        description={`${shift.user.name} · ${dt(shift.openedAt)} → ${shift.closedAt ? dt(shift.closedAt) : t("common.open")}`} actions={<PrintButton />} />
+        description={`${shift.user.name} · ${dt(shift.openedAt)} → ${shift.closedAt ? dt(shift.closedAt) : t("common.open")}`} actions={<PrintZReport shiftId={shift.id} />} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader title={t("shift.expected")} />
