@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { Search, ExternalLink, AlertTriangle, Download, Pencil, Plus, EyeOff, Eye, X, ScanBarcode, Minus } from "lucide-react";
+import { Search, ExternalLink, AlertTriangle, Download, Pencil, Plus, EyeOff, Eye, X, ScanBarcode, Minus, Barcode } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useI18n } from "@/lib/i18n/client";
@@ -204,6 +204,7 @@ export function BrandSheet({ items, canCost, canStock, locale, options }: { item
         <button type="button" onClick={() => { setHidden((h) => !h); setEditing(null); }} className={cn(chip, hidden ? on : off)}>
           <EyeOff className="size-3.5" />{t("cat.hiddenItems")} <span className="num text-xs opacity-70">{hiddenCount}</span>
         </button>
+        <Link prefetch={false} href={`/catalog/labels${activeBrand !== ALL ? `?brand=${encodeURIComponent(activeBrand)}` : ""}`} className={cn(chip, off)}><Barcode className="size-4" />{t("cat.labelsThis")}</Link>
         <a href={exportHref} className={cn(chip, off)}><Download className="size-4" />{t("cat.exportThis")}</a>
       </div>
 

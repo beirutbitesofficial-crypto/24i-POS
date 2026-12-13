@@ -29,7 +29,7 @@ const NAV: Section[] = [
     items: [
       { href: "/catalog/products", label: "nav.products", icon: Package, perm: "catalog.manage" },
       { href: "/catalog/labels", label: "nav.labels", icon: Barcode, perm: "catalog.manage" },
-      { href: "/catalog/categories", label: "nav.categories", icon: Tags, perm: "catalog.manage" },
+      { href: "/catalog/categories", label: "nav.categories", icon: Tags, perm: "catalog.manage", advanced: true },
       { href: "/catalog/brands", label: "nav.brands", icon: Award, perm: "catalog.manage", advanced: true },
       { href: "/catalog/units", label: "nav.units", icon: Ruler, perm: "catalog.manage", advanced: true },
       { href: "/inventory", label: "nav.stock", icon: Boxes, perm: "inventory.view", module: "inventory" },

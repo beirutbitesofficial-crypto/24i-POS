@@ -53,21 +53,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       </Card>
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader title={t("rep.byCategory")} />
-          <Table>
-            <THead><tr><TH>{t("cat.category")}</TH><TH className="text-end">{t("rep.revenue")}</TH><TH className="text-end">%</TH>{fin && <TH className="text-end">{t("rep.profit")}</TH>}</tr></THead>
-            <tbody>{r.byCategory.map((c) => (
-              <TR key={c.id}><TD>{ln(locale, c)}</TD><TD className="num text-end font-medium">{formatUsd(c.revenue)}</TD><TD className="num text-end text-muted">{pct(c.revenue, r.total)}</TD>{fin && <TD className="num text-end">{formatUsd(c.profit)}</TD>}</TR>
-            ))}</tbody>
-          </Table>
-        </Card>
-        <Card>
+        <Card className="xl:col-span-2">
           <CardHeader title={t("rep.byBrand")} />
           <Table>
-            <THead><tr><TH>{t("cat.brand")}</TH><TH className="text-end">{t("rep.revenue")}</TH>{fin && <TH className="text-end">{t("rep.profit")}</TH>}</tr></THead>
+            <THead><tr><TH>{t("cat.brand")}</TH><TH className="text-end">{t("rep.revenue")}</TH><TH className="text-end">%</TH>{fin && <TH className="text-end">{t("rep.profit")}</TH>}</tr></THead>
             <tbody>{r.byBrand.map((b) => (
-              <TR key={b.name ?? "none"}><TD>{b.name ? lpair(locale, b.name) : <span className="text-muted">{t("rep.noBrand")}</span>}</TD><TD className="num text-end font-medium">{formatUsd(b.revenue)}</TD>{fin && <TD className="num text-end">{formatUsd(b.profit)}</TD>}</TR>
+              <TR key={b.name ?? "none"}><TD>{b.name ? lpair(locale, b.name) : <span className="text-muted">{t("rep.noBrand")}</span>}</TD><TD className="num text-end font-medium">{formatUsd(b.revenue)}</TD><TD className="num text-end text-muted">{pct(b.revenue, r.total)}</TD>{fin && <TD className="num text-end">{formatUsd(b.profit)}</TD>}</TR>
             ))}</tbody>
           </Table>
         </Card>

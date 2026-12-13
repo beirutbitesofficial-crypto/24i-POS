@@ -12,27 +12,42 @@ import { cn } from "@/lib/utils";
 import { BarcodeSvg } from "./barcode-svg";
 
 export type LabelRow = {
-  id: string; name: string; sub: string; categoryId: string; sku: string; barcode: string | null;
+  id: string; name: string; sub: string; brandId: string | null; sku: string; barcode: string | null;
   price: string | null; perKg: boolean; unit: string; search: string;
 };
 
 export const LABEL_SIZES = ["40x30", "50x30", "58x40", "receipt80"] as const;
 
-export function LabelsPicker({ rows, categories }: { rows: LabelRow[]; categories: { id: string; name: string }[] }) {
+const NONE = "__none";
+
+export function LabelsPicker({ rows, brands, initialBrand }: { rows: LabelRow[]; brands: { id: string; name: string }[]; initialBrand?: string | null }) {
   const { t } = useI18n();
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState<string | null>(null);
+  const [cat, setCat] = useState<string | null>(initialBrand ?? null);
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [qty, setQty] = useState<Record<string, number>>({});
   const [size, setSize] = useState<(typeof LABEL_SIZES)[number]>("40x30");
   const [showPrice, setShowPrice] = useState(true);
   const gen = useAction(generateMissingBarcodes);
 
+  const inBrand = (r: LabelRow) => !cat || (r.brandId ?? NONE) === cat;
   const missing = rows.filter((r) => !r.barcode).length;
+  const brandMissing = rows.filter((r) => !r.barcode && inBrand(r));
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of rows) m.set(r.brandId ?? NONE, (m.get(r.brandId ?? NONE) ?? 0) + 1);
+    return m;
+  }, [rows]);
+  const chips = [...brands.filter((b) => counts.has(b.id)), ...(counts.has(NONE) ? [{ id: NONE, name: t("rep.noBrand") }] : [])];
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return rows.filter((r) => (!cat || r.categoryId === cat) && (!onlyMissing || !r.barcode) && (!s || r.search.includes(s)));
+    return rows.filter((r) => (!cat || (r.brandId ?? NONE) === cat) && (!onlyMissing || !r.barcode) && (!s || r.search.includes(s)));
   }, [rows, q, cat, onlyMissing]);
+  const addAllShown = () => setQty((m) => {
+    const next = { ...m };
+    for (const r of shown) if (r.barcode) next[r.id] = Math.min(500, (next[r.id] ?? 0) + 1);
+    return next;
+  });
   const total = Object.values(qty).reduce((a, b) => a + b, 0);
   const bump = (id: string, d: number) => setQty((m) => ({ ...m, [id]: Math.max(0, Math.min(500, (m[id] ?? 0) + d)) }));
   const printable = Object.entries(qty).filter(([id, n]) => n > 0 && rows.find((r) => r.id === id)?.barcode);
@@ -51,7 +66,14 @@ export function LabelsPicker({ rows, categories }: { rows: LabelRow[]; categorie
             <Barcode className="size-5 text-gold-600" />
             {t("bc.missing", { count: missing })}
           </div>
-          <Button variant="gold" loading={gen.pending} onClick={() => gen.run({})}><Wand2 className="size-4" />{t("bc.generateAll")}</Button>
+          <div className="flex flex-wrap gap-2">
+            {cat && brandMissing.length > 0 && (
+              <Button variant="gold" loading={gen.pending} onClick={() => gen.run({ variantIds: brandMissing.map((r) => r.id) })}>
+                <Wand2 className="size-4" />{t("bc.generateBrand", { count: brandMissing.length })}
+              </Button>
+            )}
+            <Button variant={cat ? "outline" : "gold"} loading={gen.pending} onClick={() => gen.run({})}><Wand2 className="size-4" />{t("bc.generateAll")}</Button>
+          </div>
         </div>
       )}
 
@@ -63,8 +85,10 @@ export function LabelsPicker({ rows, categories }: { rows: LabelRow[]; categorie
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
           <button type="button" onClick={() => setCat(null)} className={cn(chip, !cat ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>{t("common.all")}</button>
-          {categories.map((c) => (
-            <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cn(chip, cat === c.id ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>{c.name}</button>
+          {chips.map((c) => (
+            <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cn(chip, cat === c.id ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>
+              {c.name} <span className="num text-xs opacity-60">{counts.get(c.id)}</span>
+            </button>
           ))}
           <button type="button" onClick={() => setOnlyMissing((x) => !x)} className={cn(chip, onlyMissing ? "border-gold-500 bg-gold-500 text-white" : "border-gold-200 bg-gold-50 text-gold-700")}>{t("bc.noBarcode")}</button>
         </div>
@@ -103,6 +127,8 @@ export function LabelsPicker({ rows, categories }: { rows: LabelRow[]; categorie
       <div className="sticky bottom-3 z-20 rounded-2xl border border-ivory-300 bg-ivory-50/95 shadow-[var(--shadow-lift)] backdrop-blur">
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
           <span className="text-sm text-muted">{t("bc.selected", { count: total })}</span>
+          <Button variant="outline" disabled={!shown.some((r) => r.barcode)} onClick={addAllShown}><Plus className="size-4" />{t("bc.addAllShown")}</Button>
+          {total > 0 && <Button variant="ghost" onClick={() => setQty({})}>{t("bc.clear")}</Button>}
           <Select value={size} onChange={(e) => setSize(e.target.value as typeof size)} className="w-auto">
             {LABEL_SIZES.map((s) => <option key={s} value={s}>{t(`bc.size.${s}`)}</option>)}
           </Select>

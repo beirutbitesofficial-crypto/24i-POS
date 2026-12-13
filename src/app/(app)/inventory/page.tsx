@@ -17,7 +17,7 @@ import { QuickStockButtons } from "@/components/inventory/quick-stock";
 
 export const metadata = { title: "Inventory" };
 
-export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string; status?: string }> }) {
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ q?: string; brand?: string; status?: string }> }) {
   const user = await requirePageOrgUser("inventory.view");
   const { t, locale } = await getI18n();
   const sp = await searchParams;
@@ -25,21 +25,25 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const canCost = can(user.role, "catalog.costs");
   const canManage = can(user.role, "inventory.manage");
   const where: Prisma.ProductVariantWhereInput = { organizationId: orgId, active: true, trackStock: true };
-  if (sp.category) where.product = { categoryId: sp.category };
+  if (sp.brand) where.brandId = sp.brand === "none" ? null : sp.brand;
   if (sp.q) where.OR = [
     { product: { nameEn: { contains: sp.q, mode: "insensitive" } } }, { product: { nameAr: { contains: sp.q } } },
     { sku: { contains: sp.q, mode: "insensitive" } }, { barcodes: { some: { code: sp.q } } },
   ];
-  const [categories, variants, lotValue] = await Promise.all([
-    db.category.findMany({ where: { organizationId: orgId }, orderBy: { sortOrder: "asc" } }),
+  const [brandRows, variants, lotValue] = await Promise.all([
+    db.productVariant.groupBy({ by: ["brandId"], where: { organizationId: orgId, active: true, trackStock: true }, _count: true }),
     db.productVariant.findMany({
       where, include: { product: { include: { category: true } }, brand: true, variety: true, unit: true, packageUnit: true },
-      orderBy: [{ product: { category: { sortOrder: "asc" } } }, { product: { sortOrder: "asc" } }, { sortOrder: "asc" }, { sku: "asc" }],
+      orderBy: [{ brand: { nameAr: "asc" } }, { product: { nameAr: "asc" } }, { sortOrder: "asc" }, { sku: "asc" }],
     }),
     canCost
       ? db.$queryRaw<{ v: string | null }[]>`SELECT SUM("quantityLeft" * "unitCost")::text AS v FROM ${tbl("InventoryLot")} WHERE "organizationId" = ${orgId} AND "quantityLeft" > 0`
       : Promise.resolve([{ v: null }]),
   ]);
+  const brandList = await db.brand.findMany({ where: { organizationId: orgId, id: { in: brandRows.map((b) => b.brandId).filter((x): x is string => !!x) } } });
+  const coll = new Intl.Collator(locale);
+  const brands = brandList.map((b) => ({ id: b.id, name: ln(locale, b), n: brandRows.find((r) => r.brandId === b.id)?._count ?? 0 })).sort((a, b) => coll.compare(a.name, b.name));
+  const noBrandCount = brandRows.find((r) => r.brandId === null)?._count ?? 0;
   const status = (v: (typeof variants)[number]) => {
     if (!v.trackStock) return "ok";
     const q = D(v.stockQty);
@@ -52,7 +56,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const outCount = variants.filter((v) => status(v) === "out").length;
   const href = (patch: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
-    for (const [k, v] of Object.entries({ q: sp.q, category: sp.category, status: sp.status, ...patch })) if (v) u.set(k, v);
+    for (const [k, v] of Object.entries({ q: sp.q, brand: sp.brand, status: sp.status, ...patch })) if (v) u.set(k, v);
     return `/inventory?${u}`;
   };
   const chip = "rounded-full border px-3 py-1.5 text-sm whitespace-nowrap transition";
@@ -72,10 +76,13 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchBox placeholder={t("cat.searchProducts")} className="lg:w-80" />
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
-          <Link prefetch={false} href={href({ category: undefined })} className={cn(chip, !sp.category ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>{t("common.all")}</Link>
-          {categories.map((c) => (
-            <Link prefetch={false} key={c.id} href={href({ category: c.id })} className={cn(chip, sp.category === c.id ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>{ln(locale, c)}</Link>
+          <Link prefetch={false} href={href({ brand: undefined })} className={cn(chip, !sp.brand ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>{t("common.all")}</Link>
+          {brands.map((b) => (
+            <Link prefetch={false} key={b.id} href={href({ brand: b.id })} className={cn(chip, sp.brand === b.id ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>{b.name} <span className="num text-xs opacity-60">{b.n}</span></Link>
           ))}
+          {noBrandCount > 0 && (
+            <Link prefetch={false} href={href({ brand: "none" })} className={cn(chip, sp.brand === "none" ? "border-ink-900 bg-ink-900 text-white" : "border-ivory-300 bg-ivory-50")}>{t("rep.noBrand")} <span className="num text-xs opacity-60">{noBrandCount}</span></Link>
+          )}
           <Link prefetch={false} href={href({ status: sp.status === "low" ? undefined : "low" })} className={cn(chip, sp.status === "low" ? "border-danger bg-danger text-white" : "border-danger/30 bg-danger-soft text-danger")}>{t("inv.low")} / {t("inv.out")}</Link>
         </div>
       </div>
@@ -97,7 +104,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                     <TD>
                       <Link prefetch={false} href={`/inventory/movements?variant=${v.id}`} className="hover:text-gold-700">
                         <div className="font-medium">{ln(locale, v.product)}</div>
-                        <div className="text-xs text-muted">{variantLabel(locale, v) || ln(locale, v.product.category)}</div>
+                        <div className="text-xs text-muted">{[v.brand ? ln(locale, v.brand) : null, variantLabel(locale, v)].filter(Boolean).join(" · ") || ln(locale, v.product.category)}</div>
                       </Link>
                     </TD>
                     <TD className="num text-xs text-muted">{v.sku}</TD>
