@@ -23,6 +23,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const user = await requirePageOrgUser("catalog.manage");
   const { t, locale } = await getI18n();
   const canCost = can(user.role, "catalog.costs");
+  const canStock = can(user.role, "inventory.manage");
   const [categories, brands, units, variants] = await Promise.all([
     db.category.findMany({ where: { organizationId: user.organizationId }, orderBy: { sortOrder: "asc" } }),
     db.brand.findMany({ where: { organizationId: user.organizationId, active: true } }),
@@ -72,7 +73,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </>
         }
       />
-      <BrandSheet items={items} canCost={canCost} locale={locale} options={options} />
+      <BrandSheet items={items} canCost={canCost} canStock={canStock} locale={locale} options={options} />
     </>
   );
 }

@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { Search, ExternalLink, AlertTriangle, Download, Pencil, Plus, EyeOff, Eye, X } from "lucide-react";
+import { Search, ExternalLink, AlertTriangle, Download, Pencil, Plus, EyeOff, Eye, X, ScanBarcode, Minus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useI18n } from "@/lib/i18n/client";
 import { quickEditVariant, sheetEditItem, sheetAddItem } from "@/server/actions/catalog";
+import { quickStock } from "@/server/actions/inventory";
 import { cn } from "@/lib/utils";
 
 export type SheetItem = {
@@ -19,7 +20,7 @@ export type SheetItem = {
 export type Opt = { id: string; name: string };
 export type SheetOptions = { brands: Opt[]; categories: Opt[]; units: Opt[] };
 
-type Field = "barcode" | "cost" | "price";
+type Field = "barcode" | "cost" | "price" | "stock";
 type CellState = "saving" | "saved" | "error";
 const ALL = "__all";
 const NONE = "__none";
@@ -31,12 +32,13 @@ function fmtQty(s: string) {
   return Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : s;
 }
 
-export function BrandSheet({ items, canCost, locale, options }: { items: SheetItem[]; canCost: boolean; locale: string; options: SheetOptions }) {
+export function BrandSheet({ items, canCost, canStock, locale, options }: { items: SheetItem[]; canCost: boolean; canStock: boolean; locale: string; options: SheetOptions }) {
   const { t, te } = useI18n();
   const router = useRouter();
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [hidden, setHidden] = useState(false);
+  const [newCode, setNewCode] = useState("");
   const coll = useMemo(() => new Intl.Collator(locale === "ar" ? "ar" : "en"), [locale]);
   const [rows, setRows] = useState(items);
   const [brand, setBrand] = useState<string>(ALL);
@@ -88,6 +90,22 @@ export function BrandSheet({ items, canCost, locale, options }: { items: SheetIt
     const v = raw.trim();
     const orig = items.find((x) => x.id === r.id)?.[f] ?? "";
     const key = `${r.id}:${f}`;
+    if (f === "stock") {
+      if (!v || !/^\d+(\.\d{1,3})?$/.test(v)) { setCells((c) => ({ ...c, [key]: "error" })); toast.error(t("cat.badNumber")); return; }
+      if (Number(v) === Number(orig)) return;
+      setCells((c) => ({ ...c, [key]: "saving" }));
+      const res = await quickStock({ variantId: r.id, mode: "SET", quantity: v, reason: "COUNT" });
+      if (res.ok) {
+        const bal = res.data.balance;
+        items.forEach((x) => { if (x.id === r.id) x.stock = bal; });
+        setVal(r.id, "stock", bal);
+        setCells((c) => ({ ...c, [key]: "saved" }));
+      } else {
+        setCells((c) => ({ ...c, [key]: "error" }));
+        toast.error(te(res.error));
+      }
+      return;
+    }
     if (f !== "barcode" && v && !MONEY.test(v)) {
       setCells((c) => ({ ...c, [key]: "error" }));
       toast.error(t("cat.badNumber"));
@@ -124,7 +142,7 @@ export function BrandSheet({ items, canCost, locale, options }: { items: SheetIt
         data-col={f}
         inputMode={f === "barcode" ? "numeric" : "decimal"}
         dir="ltr"
-        value={r[f]}
+        value={f === "stock" && !st ? fmtQty(r.stock) : r[f]}
         onChange={(e) => { setVal(r.id, f, e.target.value); if (st) setCells((c) => { const n = { ...c }; delete n[`${r.id}:${f}`]; return n; }); }}
         onBlur={(e) => save(r, f, e.target.value)}
         onKeyDown={onKey}
@@ -191,12 +209,17 @@ export function BrandSheet({ items, canCost, locale, options }: { items: SheetIt
 
       <p className="text-xs text-muted">{t("cat.sheetTip")} {t("cat.sheetEditTip")}</p>
 
+      {canStock && !hidden && (
+        <StockScanner rows={rows} onChange={(id, bal) => { items.forEach((x) => { if (x.id === id) x.stock = bal; }); setVal(id, "stock", bal); }}
+          onNew={(code) => { setNewCode(code); setAdding(true); setEditing(null); }} />
+      )}
+
       {adding && (
         <Card className="p-3">
           <ItemEditor
-            mode="add" options={options}
+            key={newCode} mode="add" options={options} barcode={newCode}
             init={{ nameAr: "", labelAr: "", brandId: activeBrand !== ALL && activeBrand !== NONE ? activeBrand : null, categoryId: catFor(activeBrand), unitId: options.units.find((u) => u.id === "un3")?.id ?? options.units[0]?.id ?? "" }}
-            onDone={done} onCancel={() => setAdding(false)} catFor={catFor}
+            onDone={() => { setNewCode(""); done(); }} onCancel={() => { setAdding(false); setNewCode(""); }} catFor={catFor}
           />
         </Card>
       )}
@@ -247,7 +270,7 @@ export function BrandSheet({ items, canCost, locale, options }: { items: SheetIt
                       {canCost && <td>{cell(r, "cost", "")}</td>}
                       <td>{cell(r, "price", "font-semibold")}</td>
                       {canCost && <td className={cn("num text-xs", margin === null ? "text-muted" : margin < 10 ? "text-danger" : "text-success")}>{margin === null ? "—" : `${margin}%`}</td>}
-                      <td className="num text-muted">{fmtQty(r.stock)}</td>
+                      <td>{canStock ? cell(r, "stock", "") : <span className="num text-muted">{fmtQty(r.stock)}</span>}</td>
                     </tr>
                     {editing === r.id && (
                       <tr className="border-b border-gold-300 bg-gold-50/40">
@@ -285,9 +308,10 @@ function FragmentRow({ header, cols, children }: { header: string | null; cols: 
 type EditorInit = { nameAr: string; labelAr: string; brandId: string | null; categoryId: string; unitId: string };
 
 /** One small form for everything about an item (name, size, brand, category, unit, hide/restore). */
-function ItemEditor({ mode, options, init, item, onDone, onCancel, catFor }: {
-  mode: "add" | "edit"; options: SheetOptions; init: EditorInit; item?: SheetItem; onDone: () => void; onCancel: () => void; catFor?: (brand: string) => string;
+function ItemEditor({ mode, options, init, item, onDone, onCancel, catFor, barcode: initCode = "" }: {
+  mode: "add" | "edit"; options: SheetOptions; init: EditorInit; item?: SheetItem; onDone: () => void; onCancel: () => void; catFor?: (brand: string) => string; barcode?: string;
 }) {
+  const [code, setCode] = useState(initCode);
   const { t, te } = useI18n();
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
@@ -300,7 +324,7 @@ function ItemEditor({ mode, options, init, item, onDone, onCancel, catFor }: {
     if (!f.nameAr.trim()) { toast.error(t("cat.nameRequired")); return; }
     setBusy(true);
     const res = mode === "add"
-      ? await sheetAddItem({ name: f.nameAr.trim(), label: f.labelAr.trim(), brandId: f.brandId, categoryId: f.categoryId, unitId: f.unitId })
+      ? await sheetAddItem({ name: f.nameAr.trim(), label: f.labelAr.trim(), brandId: f.brandId, categoryId: f.categoryId, unitId: f.unitId, barcode: code.trim() || undefined })
       : await sheetEditItem({
           id: item!.id,
           ...(f.nameAr.trim() !== init.nameAr ? { name: f.nameAr.trim() } : {}),
@@ -341,6 +365,10 @@ function ItemEditor({ mode, options, init, item, onDone, onCancel, catFor }: {
           <select className={field} value={f.unitId} onChange={(e) => set("unitId", e.target.value)}>
             {options.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select></label>
+        {mode === "add" && (
+          <label><span className={lbl}>{t("cat.barcode")}</span>
+            <input className={field} dir="ltr" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} /></label>
+        )}
       </div>
       {mode === "add" && <p className="text-xs text-muted">{t("cat.addItemTip")}</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -359,5 +387,71 @@ function ItemEditor({ mode, options, init, item, onDone, onCancel, catFor }: {
         )}
       </div>
     </form>
+  );
+}
+
+/** Scan (or type) a barcode → see the item's stock → add or subtract. Unknown code → add it as a new item. */
+function StockScanner({ rows, onChange, onNew }: { rows: SheetItem[]; onChange: (id: string, balance: string) => void; onNew: (code: string) => void }) {
+  const { t, te } = useI18n();
+  const [code, setCode] = useState("");
+  const [found, setFound] = useState<SheetItem | null | undefined>(undefined); // undefined = nothing scanned yet, null = not found
+  const [qty, setQty] = useState("1");
+  const [busy, setBusy] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const qtyRef = useRef<HTMLInputElement>(null);
+  const live = found ? rows.find((r) => r.id === found.id) ?? found : found;
+
+  const look = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const c = code.trim();
+    if (!c) return;
+    const hit = rows.find((r) => r.barcode === c) ?? rows.find((r) => r.sku.toLowerCase() === c.toLowerCase()) ?? null;
+    setFound(hit);
+    setQty("1");
+    if (hit) setTimeout(() => { qtyRef.current?.focus(); qtyRef.current?.select(); }, 0);
+  };
+
+  const move = async (mode: "ADD" | "REMOVE") => {
+    if (!live) return;
+    if (!/^\d+(\.\d{1,3})?$/.test(qty.trim()) || !(Number(qty) > 0)) { toast.error(t("cat.badNumber")); return; }
+    setBusy(true);
+    const res = await quickStock({ variantId: live.id, mode, quantity: qty.trim(), reason: mode === "ADD" ? "NEW_GOODS" : "CORRECTION" });
+    setBusy(false);
+    if (!res.ok) { toast.error(te(res.error)); return; }
+    onChange(live.id, res.data.balance);
+    toast.success(`${live.name}${live.label ? " · " + live.label : ""}: ${fmtQty(res.data.balance)}`);
+    setCode(""); setFound(undefined);
+    codeRef.current?.focus();
+  };
+
+  return (
+    <Card className="space-y-3 border-gold-300 p-3">
+      <form onSubmit={look} className="flex items-center gap-2">
+        <ScanBarcode className="size-5 shrink-0 text-gold-600" />
+        <input ref={codeRef} value={code} onChange={(e) => { setCode(e.target.value); setFound(undefined); }} dir="ltr" inputMode="numeric"
+          placeholder={t("cat.scanStock")}
+          className="h-10 min-w-0 flex-1 rounded-md border border-ivory-300 bg-ivory-50 px-3 text-sm outline-none focus:border-gold-500 focus:ring-2 focus:ring-gold-500/20" />
+        <button type="submit" className="h-10 shrink-0 rounded-md bg-ink-900 px-4 text-sm font-medium text-white">{t("cat.find")}</button>
+      </form>
+      {live && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-ivory-100 p-3">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{live.name}{live.label && <span className="text-muted"> · {live.label}</span>}</div>
+            <div className="text-xs text-muted">{live.brand ?? t("pos.noBrand")} · {t("cat.stock")}: <span className="num text-base font-semibold text-fg">{fmtQty(live.stock)}</span> {live.unit}</div>
+          </div>
+          <input ref={qtyRef} value={qty} onChange={(e) => setQty(e.target.value)} dir="ltr" inputMode="decimal"
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void move("ADD"); } }}
+            className="num h-10 w-24 rounded-md border border-ivory-300 bg-white px-2 text-center text-base outline-none focus:border-gold-500" />
+          <button type="button" disabled={busy} onClick={() => move("ADD")} className="inline-flex h-10 items-center gap-1 rounded-md bg-success px-4 text-sm font-medium text-white disabled:opacity-50"><Plus className="size-4" />{t("cat.stockAdd")}</button>
+          <button type="button" disabled={busy} onClick={() => move("REMOVE")} className="inline-flex h-10 items-center gap-1 rounded-md bg-danger px-4 text-sm font-medium text-white disabled:opacity-50"><Minus className="size-4" />{t("cat.stockSub")}</button>
+        </div>
+      )}
+      {live === null && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-warn-soft p-3 text-sm">
+          <span className="flex-1">{t("cat.codeNotFound", { code: code.trim() })}</span>
+          <button type="button" onClick={() => { onNew(code.trim()); setCode(""); setFound(undefined); }} className="inline-flex h-9 items-center gap-1 rounded-md bg-gold-500 px-3 font-medium text-white"><Plus className="size-4" />{t("cat.addAsNew")}</button>
+        </div>
+      )}
+    </Card>
   );
 }

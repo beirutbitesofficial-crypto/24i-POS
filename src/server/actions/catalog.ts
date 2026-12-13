@@ -357,7 +357,7 @@ export const sheetEditItem = orgAction(
 /** Add a new item straight from the brand sheet (no stock: stock comes from receiving or a count). */
 export const sheetAddItem = orgAction(
   "catalog.manage",
-  z.object({ name, label: z.string().trim().max(80).optional(), brandId: z.string().nullable(), categoryId: z.string(), unitId: z.string() }),
+  z.object({ name, label: z.string().trim().max(80).optional(), brandId: z.string().nullable(), categoryId: z.string(), unitId: z.string(), barcode: z.string().trim().max(64).optional() }),
   async (input, user) => {
     const orgId = user.organizationId;
     return db.$transaction(async (tx) => {
@@ -371,6 +371,11 @@ export const sheetAddItem = orgAction(
           ...(await unitMode(tx, orgId, input.unitId)), sku: await nextSku(tx, orgId),
         },
       });
+      if (input.barcode) {
+        if (input.barcode.length < 3) throw new BusinessError("VALIDATION");
+        if (await tx.barcode.findUnique({ where: { organizationId_code: { organizationId: orgId, code: input.barcode } } })) throw new BusinessError("DUPLICATE");
+        await tx.barcode.create({ data: { organizationId: orgId, variantId: v.id, code: input.barcode } });
+      }
       await audit({ organizationId: orgId, userId: user.id, action: "variant.create", entity: "ProductVariant", entityId: v.id, details: { from: "sheet" } }, tx);
       return { id: v.id };
     });
